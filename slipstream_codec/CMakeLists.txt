@@ -1,0 +1,2 @@
+add_library(slipstream_codec INTERFACE)
+target_include_directories(slipstream_codec INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
