@@ -1,5 +1,6 @@
 #pragma once
-#include "frame_header.hpp"
+#include <concepts>
+#include "msg_type.hpp"
 #include "GCMD/gcmd_msg.hpp"
 #include "GCOE/gcoe_msg.hpp"
 
@@ -43,4 +44,11 @@ template<>
 struct msg_traits<ExecReportBody> {
     static constexpr MsgType msg_type = MsgType::EXEC_REPORT;
     static constexpr std::uint16_t body_len = 30;
+};
+
+template <typename T>
+concept IsValidBody = requires
+{
+    requires std::same_as<decltype(msg_traits<T>::msg_type),const MsgType>;
+    requires std::same_as<decltype(msg_traits<T>::body_len),const std::uint16_t>;
 };
