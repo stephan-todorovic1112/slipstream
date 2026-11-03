@@ -32,7 +32,7 @@ struct msg_traits<SessionControlBody> {
     static constexpr std::uint16_t body_len = 9;
 };
 
-// Order Entry
+// Order Entry 
 
 template<>
 struct msg_traits<NewOrderBody> {
