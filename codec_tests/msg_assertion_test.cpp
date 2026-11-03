@@ -1,21 +1,24 @@
-#include "msg_traits.hpp"
 #include <type_traits>
 
+#include "slipstream/codec/msg_traits.hpp"
+
 namespace MsgBodyAssertions {
-    static_assert(IsValidBody<QuoteBody>);
-    static_assert(IsValidBody<TradeBody>);
-    static_assert(IsValidBody<HeartbeatBody>);
-    static_assert(IsValidBody<SessionControlBody>);
-    static_assert(IsValidBody<NewOrderBody>);
-    static_assert(IsValidBody<ExecReportBody>);
+    using namespace Slipstream;
 
-    static_assert(!IsValidBody<int>);
+    static_assert(Codec::IsValidBody<Messages::QuoteBody>);
+    static_assert(Codec::IsValidBody<Messages::TradeBody>);
+    static_assert(Codec::IsValidBody<Messages::HeartbeatBody>);
+    static_assert(Codec::IsValidBody<Messages::SessionControlBody>);
+    static_assert(Codec::IsValidBody<Messages::NewOrderBody>);
+    static_assert(Codec::IsValidBody<Messages::ExecReportBody>);
 
-    static_assert(std::is_trivially_copyable_v<QuoteBody>);
-    static_assert(std::is_trivially_copyable_v<TradeBody>);
-    static_assert(std::is_trivially_copyable_v<HeartbeatBody>);
-    static_assert(std::is_trivially_copyable_v<SessionControlBody>);
-    static_assert(std::is_trivially_copyable_v<NewOrderBody>);
-    static_assert(std::is_trivially_copyable_v<ExecReportBody>);
+    static_assert(!Codec::IsValidBody<int>);
 
-}
+    static_assert(std::is_trivially_copyable_v<Messages::QuoteBody>);
+    static_assert(std::is_trivially_copyable_v<Messages::TradeBody>);
+    static_assert(std::is_trivially_copyable_v<Messages::HeartbeatBody>);
+    static_assert(std::is_trivially_copyable_v<Messages::SessionControlBody>);
+    static_assert(std::is_trivially_copyable_v<Messages::NewOrderBody>);
+    static_assert(std::is_trivially_copyable_v<Messages::ExecReportBody>);
+
+}  // namespace MsgBodyAssertions
