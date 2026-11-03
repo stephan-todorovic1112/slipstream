@@ -49,7 +49,7 @@ TEST_F(CodecTest, SerializesQuoteBody) {
 
     const std::size_t bytesWritten = Codec::Encode(body, view_);
 
-    constexpr std::size_t bytesExpected = CodecConstants::FrameHeaderBytes + msg_traits<QuoteBody>::body_len;
+    constexpr std::size_t bytesExpected = Codec::Constants::FRAME_HEADER_BYTES + msg_traits<QuoteBody>::body_len;
     ASSERT_EQ(bytesWritten, bytesExpected);
 
     // Little Endian Expected Bytes
@@ -80,7 +80,7 @@ TEST_F(CodecTest, SerializesTradeBody) {
     };
 
     const std::size_t bytesWritten = Codec::Encode(body, view_);
-    constexpr std::size_t bytesExpected = CodecConstants::FrameHeaderBytes + msg_traits<TradeBody>::body_len;
+    constexpr std::size_t bytesExpected = Codec::Constants::FRAME_HEADER_BYTES + msg_traits<TradeBody>::body_len;
     ASSERT_EQ(bytesWritten, bytesExpected);
 
     constexpr std::array<std::byte, bytesExpected> expectedBuffer = TestHelpers::ToBytes(
@@ -104,7 +104,7 @@ TEST_F(CodecTest, SerializesHeartbeatBody) {
         .ts_ns = 0x9E'8D'7C'6B'5A'49'38'27,
     };
 
-    constexpr std::size_t bytesExpected = CodecConstants::FrameHeaderBytes + msg_traits<HeartbeatBody>::body_len;
+    constexpr std::size_t bytesExpected = Codec::Constants::FRAME_HEADER_BYTES + msg_traits<HeartbeatBody>::body_len;
     const std::size_t bytesWritten = Codec::Encode(body, view_);
 
     ASSERT_EQ(bytesWritten, bytesExpected);
@@ -126,7 +126,7 @@ TEST_F(CodecTest, SerializesSessionControlBody) {
         .state = State::CLOSE,
     };
 
-    constexpr std::size_t bytesExpected = CodecConstants::FrameHeaderBytes + msg_traits<SessionControlBody>::body_len;
+    constexpr std::size_t bytesExpected = Codec::Constants::FRAME_HEADER_BYTES + msg_traits<SessionControlBody>::body_len;
     const std::size_t bytesWritten = Codec::Encode(body, view_);
 
     ASSERT_EQ(bytesWritten, bytesExpected);
@@ -158,7 +158,7 @@ TEST_F(CodecTest, SerializesNewOrderBody) {
     };
 
     const size_t bytesWritten = Codec::Encode(body, view_);
-    constexpr size_t bytesExpected = CodecConstants::FrameHeaderBytes + msg_traits<NewOrderBody>::body_len;
+    constexpr size_t bytesExpected = Codec::Constants::FRAME_HEADER_BYTES + msg_traits<NewOrderBody>::body_len;
 
     ASSERT_EQ(bytesWritten, bytesExpected);
 
@@ -190,7 +190,7 @@ TEST_F(CodecTest, SerializesExecReportBody) {
         .reason_code = ReasonCode::THROTTLE,
     };
 
-    constexpr std::size_t bytesExpected = CodecConstants::FrameHeaderBytes + msg_traits<ExecReportBody>::body_len;
+    constexpr std::size_t bytesExpected = Codec::Constants::FRAME_HEADER_BYTES + msg_traits<ExecReportBody>::body_len;
     const std::size_t bytesWritten = Codec::Encode(body, view_);
 
     ASSERT_EQ(bytesWritten, bytesExpected);

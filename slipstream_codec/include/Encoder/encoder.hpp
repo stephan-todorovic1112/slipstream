@@ -9,7 +9,7 @@
 namespace Codec {
 
     namespace detail {
-        constexpr std::size_t FrameHeaderSize = sizeof(FrameHeader::body_len) + sizeof(FrameHeader::msg_type) + sizeof(FrameHeader::version);
+        constexpr std::size_t FRAME_HEADER_SIZE = sizeof(FrameHeader::body_len) + sizeof(FrameHeader::msg_type) + sizeof(FrameHeader::version);
 
         template <typename T>
         requires std::is_trivially_copyable_v<T>
@@ -25,15 +25,15 @@ namespace Codec {
     std::size_t Encode(const MsgBody& Body, std::span<std::byte, N> buffer) {
 
         static_assert(N != std::dynamic_extent, "Buffer must be of fixed size.");
-        static_assert(N >= CodecConstants::FrameHeaderBytes + msg_traits<MsgBody>::body_len, "Buffer too small for this message type.");
-        static_assert(detail::FrameHeaderSize == CodecConstants::FrameHeaderBytes, "Invalid Frame Header Size.");
+        static_assert(N >= Constants::FRAME_HEADER_BYTES + msg_traits<MsgBody>::body_len, "Buffer too small for this message type.");
+        static_assert(detail::FRAME_HEADER_SIZE == Constants::FRAME_HEADER_BYTES, "Invalid Frame Header Size.");
 
         std::byte* offset = buffer.data();
 
         const FrameHeader header {
             .body_len = msg_traits<MsgBody>::body_len,
             .msg_type = msg_traits<MsgBody>::msg_type,
-            .version = CodecConstants::VersionNumber,
+            .version = Constants::VERSION_NUMBER,
         };
 
         detail::WriteField(header.body_len, offset);

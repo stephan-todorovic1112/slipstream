@@ -5,7 +5,7 @@
 
 static_assert(std::endian::native == std::endian::little);
 
-namespace CodecConstants {
-    constexpr std::size_t FrameHeaderBytes = 4;
-    constexpr std::uint8_t VersionNumber = 1;
+namespace Codec::Constants {
+    constexpr std::size_t FRAME_HEADER_BYTES = 4;
+    constexpr std::uint8_t VERSION_NUMBER = 1;
 }
