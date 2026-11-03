@@ -6,7 +6,8 @@
 
 namespace TestHelpers {
 
-    constexpr std::byte sentinel {0xFF};
+    constexpr std::size_t BUFFER_SIZE {64UZ};
+    constexpr std::byte SENTINEL {0xFF};
 
     template <typename... Args>
     consteval std::array<std::byte, sizeof...(Args)> ToBytes(Args... args) {
@@ -21,11 +22,15 @@ namespace TestHelpers {
 class CodecTest : public testing::Test {
 protected:
     CodecTest() : view_(buffer_) {
-        buffer_.fill(TestHelpers::sentinel);
+        buffer_.fill(TestHelpers::SENTINEL);
     }
 
-    std::array<std::byte, 64> buffer_;
-    std::span<std::byte, 64> view_;
+    [[nodiscard]] std::span<const std::byte> Tail(const std::size_t offset) const {
+        return view_.subspan(offset);
+    }
+
+    std::array<std::byte, TestHelpers::BUFFER_SIZE> buffer_;
+    std::span<std::byte, TestHelpers::BUFFER_SIZE> view_;
 
 };
 
@@ -59,6 +64,7 @@ TEST_F(CodecTest, SerializesQuoteBody) {
         );
 
     EXPECT_THAT(view_.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
+    EXPECT_THAT(Tail(bytesExpected), testing::Each(TestHelpers::SENTINEL));
 }
 
 TEST_F(CodecTest, SerializesNewOrderBody) {
@@ -93,4 +99,5 @@ TEST_F(CodecTest, SerializesNewOrderBody) {
         );
 
     EXPECT_THAT(view_.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
+    EXPECT_THAT(Tail(bytesExpected), testing::Each(TestHelpers::SENTINEL));
 }
