@@ -6,6 +6,15 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+add_library(slipstream_options INTERFACE)
+target_compile_options(slipstream_options INTERFACE
+        -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror
+        $<$<CONFIG:Debug>:-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer>
+)
+target_link_options(slipstream_options INTERFACE
+        $<$<CONFIG:Debug>:-fsanitize=address,undefined>
+)
+
 enable_testing()
 
 add_subdirectory(slipstream_codec)

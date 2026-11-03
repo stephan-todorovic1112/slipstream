@@ -1,2 +1,2 @@
 add_executable(md_client main.cpp)
-target_link_libraries(md_client PRIVATE slipstream_codec)
+target_link_libraries(md_client PRIVATE slipstream_codec slipstream_options)

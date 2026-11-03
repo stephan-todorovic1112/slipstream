@@ -34,9 +34,11 @@ protected:
 
 };
 
+// GCMD Message Tests
+
 TEST_F(CodecTest, SerializesQuoteBody) {
 
-    QuoteBody body {
+    constexpr QuoteBody body {
         .symbol = {'A','B','C','D','E','F','G','H','I','J','K','L'},
         .ts_ns = 0xA1'B2'C3'D4'E5'2A'3B'4C,
         .bid_qty = 0xAB'BC'CD'DE,
@@ -53,7 +55,7 @@ TEST_F(CodecTest, SerializesQuoteBody) {
     // Little Endian Expected Bytes
     constexpr std::array<std::byte, bytesExpected> expectedBuffer = TestHelpers::ToBytes(
         0x2C, 0x00,                                          // body_len
-        0x01,                                                // msg_type
+        0x01,                                                // msg_type (QUOTE)
         0x01,                                                // version
         'A','B','C','D','E','F','G','H','I','J','K','L',     // symbol
         0x4C, 0x3B, 0x2A, 0xE5, 0xD4 , 0xC3 , 0xB2 , 0xA1,   // ts_ns
@@ -64,11 +66,87 @@ TEST_F(CodecTest, SerializesQuoteBody) {
         );
 
     EXPECT_THAT(view_.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
-    EXPECT_THAT(Tail(bytesExpected), testing::Each(TestHelpers::SENTINEL));
+    EXPECT_THAT(Tail(bytesWritten), testing::Each(TestHelpers::SENTINEL));
 }
 
+TEST_F(CodecTest, SerializesTradeBody) {
+    constexpr TradeBody body {
+        .symbol = {'a','b','c','d','e','f','g','h','i','j','k','l'},
+        .ts_ns = 0xD7'C8'B9'AA'9B'8C'7D'5E,
+        .qty = 0xF1'E2'D3'C4,
+        .px = 0x4F'3E'2D'1C'0B'7A'59'48,
+        .aggressor = Aggressor::SELLER,
+        .id = 0x37'26'15'04'73'5F'4E'3D,
+    };
+
+    const std::size_t bytesWritten = Codec::Encode(body, view_);
+    constexpr std::size_t bytesExpected = CodecConstants::FrameHeaderBytes + msg_traits<TradeBody>::body_len;
+    ASSERT_EQ(bytesWritten, bytesExpected);
+
+    constexpr std::array<std::byte, bytesExpected> expectedBuffer = TestHelpers::ToBytes(
+        0x29, 0x00,                                          // body_len
+        0x02,                                                // msg_type (TRADE)
+        0x01,                                                // version
+        'a','b','c','d','e','f','g','h','i','j','k','l',     // symbol
+        0x5E, 0x7D, 0x8C, 0x9B, 0xAA, 0xB9, 0xC8, 0xD7,      // ts_ns
+        0xC4, 0xD3, 0xE2, 0xF1,                              // qty
+        0x48, 0x59, 0x7A, 0x0B, 0x1C, 0x2D, 0x3E, 0x4F,      // px
+        'S',                                                 // aggressor
+        0x3D, 0x4E, 0x5F, 0x73, 0x04, 0x15, 0x26, 0x37       // id
+        );
+
+    EXPECT_THAT(view_.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
+    EXPECT_THAT(Tail(bytesWritten), testing::Each(TestHelpers::SENTINEL));
+}
+
+TEST_F(CodecTest, SerializesHeartbeatBody) {
+    constexpr HeartbeatBody body {
+        .ts_ns = 0x9E'8D'7C'6B'5A'49'38'27,
+    };
+
+    constexpr std::size_t bytesExpected = CodecConstants::FrameHeaderBytes + msg_traits<HeartbeatBody>::body_len;
+    const std::size_t bytesWritten = Codec::Encode(body, view_);
+
+    ASSERT_EQ(bytesWritten, bytesExpected);
+
+    constexpr std::array<std::byte, bytesExpected> expectedBuffer = TestHelpers::ToBytes(
+        0x08, 0x00,                                          // body_len
+        0x03,                                                // msg_type (HEARTBEAT)
+        0x01,                                                // version
+        0x27, 0x38, 0x49, 0x5A, 0x6B, 0x7C, 0x8D, 0x9E       // ts_ns
+        );
+
+    EXPECT_THAT(view_.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
+    EXPECT_THAT(Tail(bytesWritten), testing::Each(TestHelpers::SENTINEL));
+}
+
+TEST_F(CodecTest, SerializesSessionControlBody) {
+    constexpr SessionControlBody body {
+        .ts_ns = 0xC6'B5'A4'93'82'71'60'5F,
+        .state = State::CLOSE,
+    };
+
+    constexpr std::size_t bytesExpected = CodecConstants::FrameHeaderBytes + msg_traits<SessionControlBody>::body_len;
+    const std::size_t bytesWritten = Codec::Encode(body, view_);
+
+    ASSERT_EQ(bytesWritten, bytesExpected);
+
+    constexpr std::array<std::byte, bytesExpected> expectedBuffer = TestHelpers::ToBytes(
+        0x09, 0x00,                                          // body_len
+        0x04,                                                // msg_type (SESSION_CONTROL)
+        0x01,                                                // version
+        0x5F, 0x60, 0x71, 0x82, 0x93, 0xA4, 0xB5, 0xC6,      // ts_ns
+        0x02                                                 // state (CLOSE)
+        );
+
+    EXPECT_THAT(view_.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
+    EXPECT_THAT(Tail(bytesWritten), testing::Each(TestHelpers::SENTINEL));
+}
+
+// GCOE Message Tests
+
 TEST_F(CodecTest, SerializesNewOrderBody) {
-    NewOrderBody body {
+    constexpr NewOrderBody body {
         .client_order_id = 0x9A'8B'7C'6D'5E'3F'3A'2B,
         .symbol = {'M','N','O','P','Q','R','S','T','U','V','W','X'},
         .status = OrderStatus::ACCEPTED,
@@ -86,7 +164,7 @@ TEST_F(CodecTest, SerializesNewOrderBody) {
 
     constexpr std::array<std::byte, bytesExpected> expectedBuffer = TestHelpers::ToBytes(
         0x32, 0x00,                                          // body_len
-        0x0A,                                                // msg_type
+        0x0A,                                                // msg_type (NEW_ORDER)
         0x01,                                                // version
         0x2B, 0x3A, 0x3F, 0x5E, 0x6D, 0x7C, 0x8B, 0x9A,      // client_order_id
         'M','N','O','P','Q','R','S','T','U','V','W','X',     // symbol
@@ -99,5 +177,37 @@ TEST_F(CodecTest, SerializesNewOrderBody) {
         );
 
     EXPECT_THAT(view_.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
-    EXPECT_THAT(Tail(bytesExpected), testing::Each(TestHelpers::SENTINEL));
+    EXPECT_THAT(Tail(bytesWritten), testing::Each(TestHelpers::SENTINEL));
 }
+
+TEST_F(CodecTest, SerializesExecReportBody) {
+    constexpr ExecReportBody body {
+        .client_order_id = 0xA7'96'85'74'63'52'41'30,
+        .ts_ns = 0xEF'DE'CD'BC'AB'9A'89'78,
+        .status = ReportStatus::REJECT,
+        .filled_qty = 0xF6'E5'D4'C3,
+        .avg_px = 0x6F'5E'4D'3C'2B'1A'09'18,
+        .reason_code = ReasonCode::THROTTLE,
+    };
+
+    constexpr std::size_t bytesExpected = CodecConstants::FrameHeaderBytes + msg_traits<ExecReportBody>::body_len;
+    const std::size_t bytesWritten = Codec::Encode(body, view_);
+
+    ASSERT_EQ(bytesWritten, bytesExpected);
+
+    constexpr std::array<std::byte, bytesExpected> expectedBuffer = TestHelpers::ToBytes(
+        0x1E, 0x00,                                          // body_len
+        0x0B,                                                // msg_type (EXEC_REPORT)
+        0x01,                                                // version
+        0x30, 0x41, 0x52, 0x63, 0x74, 0x85, 0x96, 0xA7,      // client_order_id
+        0x78, 0x89, 0x9A, 0xAB, 0xBC, 0xCD, 0xDE, 0xEF,      // ts_ns
+        0x03,                                                // status (REJECT)
+        0xC3, 0xD4, 0xE5, 0xF6,                              // filled_qty
+        0x18, 0x09, 0x1A, 0x2B, 0x3C, 0x4D, 0x5E, 0x6F,      // avg_px
+        0x04                                                 // reason_code (THROTTLE)
+        );
+
+    EXPECT_THAT(view_.first(bytesExpected), testing::ElementsAreArray(expectedBuffer));
+    EXPECT_THAT(Tail(bytesWritten), testing::Each(TestHelpers::SENTINEL));
+}
+

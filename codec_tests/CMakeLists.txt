@@ -19,6 +19,7 @@ target_link_libraries(
         GTest::gtest_main
         GTest::gmock
         slipstream_codec
+        slipstream_options
 )
 
 gtest_discover_tests(codec_tests)
