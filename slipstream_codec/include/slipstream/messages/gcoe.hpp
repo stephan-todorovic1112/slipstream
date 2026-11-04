@@ -37,6 +37,8 @@ namespace Slipstream::Messages {
         Side side;
         std::uint32_t qty;
         std::int64_t limit_px;
+
+        bool operator==(const NewOrderBody&) const = default;
     };
 
     struct ExecReportBody {
@@ -46,6 +48,8 @@ namespace Slipstream::Messages {
         std::uint32_t filled_qty;
         std::int64_t avg_px;
         ReasonCode reason_code;
+
+        bool operator==(const ExecReportBody&) const = default;
     };
 
 }  // namespace Slipstream::Messages

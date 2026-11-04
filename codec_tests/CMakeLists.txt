@@ -11,6 +11,7 @@ add_executable(
         codec_tests
         encode_test.cpp
         msg_assertion_test.cpp
+        decode_test.cpp
 )
 
 target_link_libraries(
