@@ -6,11 +6,9 @@
 #include "slipstream/codec/encoder.hpp"
 #include "slipstream/messages/gcmd.hpp"
 #include "test_bodies.hpp"
+#include "codec_test.hpp"
 
-namespace TestHelpers {
-
-    constexpr std::size_t BufferSize{64UZ};
-    constexpr std::byte Sentinel{0xFF};
+namespace EncodeTestHelpers {
 
     template <typename... Args>
     consteval std::array<std::byte, sizeof...(Args)> ToBytes(Args... args) {
@@ -20,26 +18,14 @@ namespace TestHelpers {
         return {static_cast<std::byte>(args)...};
     }
 
-}  // namespace TestHelpers
-
-class EncodeTest : public testing::Test {
-protected:
-    EncodeTest() : view_(buffer_) { buffer_.fill(TestHelpers::Sentinel); }
-
-    [[nodiscard]] std::span<const std::byte> Tail(const std::size_t offset) const {
-        return view_.subspan(offset);
-    }
-
-    std::array<std::byte, TestHelpers::BufferSize> buffer_;
-    std::span<std::byte, TestHelpers::BufferSize> view_;
-};
+}  // namespace EncodeTestHelpers
 
 // GCMD Message Tests
 
-TEST_F(EncodeTest, SerializesQuoteBody) {
+TEST_F(CodecTest, SerializesQuoteBody) {
     using namespace Slipstream;
 
-    const std::size_t bytesWritten = Codec::Encode(TestBodies::SampleQuoteBody, view_);
+    const std::size_t bytesWritten = Codec::Encode(TestBodies::SampleQuoteBody, view);
 
     constexpr std::size_t bytesExpected =
         Codec::Constants::FrameHeaderBytes + Codec::MsgTraits<Messages::QuoteBody>::body_len;
@@ -47,7 +33,7 @@ TEST_F(EncodeTest, SerializesQuoteBody) {
 
     // Little Endian Expected Bytes
     constexpr std::array<std::byte, bytesExpected> expectedBuffer =
-        TestHelpers::ToBytes(0x2C, 0x00,  // body_len
+        EncodeTestHelpers::ToBytes(0x2C, 0x00,  // body_len
                              0x01,        // msg_type (QUOTE)
                              0x01,        // version
                              'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L',  // symbol
@@ -58,20 +44,20 @@ TEST_F(EncodeTest, SerializesQuoteBody) {
                              0xDE, 0xEE, 0xAC, 0xF8, 0xBA, 0x6A, 0x73, 0x0C               // ask_px
         );
 
-    EXPECT_THAT(view_.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
-    EXPECT_THAT(Tail(bytesWritten), testing::Each(TestHelpers::Sentinel));
+    EXPECT_THAT(view.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
+    EXPECT_THAT(Tail(bytesWritten), testing::Each(CodecTestHelpers::Sentinel));
 }
 
-TEST_F(EncodeTest, SerializesTradeBody) {
+TEST_F(CodecTest, SerializesTradeBody) {
     using namespace Slipstream;
 
-    const std::size_t bytesWritten = Codec::Encode(TestBodies::SampleTradeBody, view_);
+    const std::size_t bytesWritten = Codec::Encode(TestBodies::SampleTradeBody, view);
     constexpr std::size_t bytesExpected =
         Codec::Constants::FrameHeaderBytes + Codec::MsgTraits<Messages::TradeBody>::body_len;
     ASSERT_EQ(bytesWritten, bytesExpected);
 
     constexpr std::array<std::byte, bytesExpected> expectedBuffer =
-        TestHelpers::ToBytes(0x29, 0x00,  // body_len
+        EncodeTestHelpers::ToBytes(0x29, 0x00,  // body_len
                              0x02,        // msg_type (TRADE)
                              0x01,        // version
                              'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l',  // symbol
@@ -82,64 +68,64 @@ TEST_F(EncodeTest, SerializesTradeBody) {
                              0x3D, 0x4E, 0x5F, 0x73, 0x04, 0x15, 0x26, 0x37  // id
         );
 
-    EXPECT_THAT(view_.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
-    EXPECT_THAT(Tail(bytesWritten), testing::Each(TestHelpers::Sentinel));
+    EXPECT_THAT(view.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
+    EXPECT_THAT(Tail(bytesWritten), testing::Each(CodecTestHelpers::Sentinel));
 }
 
-TEST_F(EncodeTest, SerializesHeartbeatBody) {
+TEST_F(CodecTest, SerializesHeartbeatBody) {
     using namespace Slipstream;
 
     constexpr std::size_t bytesExpected =
         Codec::Constants::FrameHeaderBytes + Codec::MsgTraits<Messages::HeartbeatBody>::body_len;
-    const std::size_t bytesWritten = Codec::Encode(TestBodies::SampleHeartbeatBody, view_);
+    const std::size_t bytesWritten = Codec::Encode(TestBodies::SampleHeartbeatBody, view);
 
     ASSERT_EQ(bytesWritten, bytesExpected);
 
     constexpr std::array<std::byte, bytesExpected> expectedBuffer =
-        TestHelpers::ToBytes(0x08, 0x00,                                     // body_len
+        EncodeTestHelpers::ToBytes(0x08, 0x00,                                     // body_len
                              0x03,                                           // msg_type (HEARTBEAT)
                              0x01,                                           // version
                              0x27, 0x38, 0x49, 0x5A, 0x6B, 0x7C, 0x8D, 0x9E  // ts_ns
         );
 
-    EXPECT_THAT(view_.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
-    EXPECT_THAT(Tail(bytesWritten), testing::Each(TestHelpers::Sentinel));
+    EXPECT_THAT(view.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
+    EXPECT_THAT(Tail(bytesWritten), testing::Each(CodecTestHelpers::Sentinel));
 }
 
-TEST_F(EncodeTest, SerializesSessionControlBody) {
+TEST_F(CodecTest, SerializesSessionControlBody) {
     using namespace Slipstream;
 
     constexpr std::size_t bytesExpected = Codec::Constants::FrameHeaderBytes +
                                           Codec::MsgTraits<Messages::SessionControlBody>::body_len;
-    const std::size_t bytesWritten = Codec::Encode(TestBodies::SampleSessionControlBody, view_);
+    const std::size_t bytesWritten = Codec::Encode(TestBodies::SampleSessionControlBody, view);
 
     ASSERT_EQ(bytesWritten, bytesExpected);
 
     constexpr std::array<std::byte, bytesExpected> expectedBuffer =
-        TestHelpers::ToBytes(0x09, 0x00,  // body_len
+        EncodeTestHelpers::ToBytes(0x09, 0x00,  // body_len
                              0x04,        // msg_type (SESSION_CONTROL)
                              0x01,        // version
                              0x5F, 0x60, 0x71, 0x82, 0x93, 0xA4, 0xB5, 0xC6,  // ts_ns
                              0x02                                             // state (CLOSE)
         );
 
-    EXPECT_THAT(view_.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
-    EXPECT_THAT(Tail(bytesWritten), testing::Each(TestHelpers::Sentinel));
+    EXPECT_THAT(view.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
+    EXPECT_THAT(Tail(bytesWritten), testing::Each(CodecTestHelpers::Sentinel));
 }
 
 // GCOE Message Tests
 
-TEST_F(EncodeTest, SerializesNewOrderBody) {
+TEST_F(CodecTest, SerializesNewOrderBody) {
     using namespace Slipstream;
 
-    const size_t bytesWritten = Codec::Encode(TestBodies::SampleNewOrderBody, view_);
+    const size_t bytesWritten = Codec::Encode(TestBodies::SampleNewOrderBody, view);
     constexpr size_t bytesExpected =
         Codec::Constants::FrameHeaderBytes + Codec::MsgTraits<Messages::NewOrderBody>::body_len;
 
     ASSERT_EQ(bytesWritten, bytesExpected);
 
     constexpr std::array<std::byte, bytesExpected> expectedBuffer =
-        TestHelpers::ToBytes(0x32, 0x00,  // body_len
+        EncodeTestHelpers::ToBytes(0x32, 0x00,  // body_len
                              0x0A,        // msg_type (NEW_ORDER)
                              0x01,        // version
                              0x2B, 0x3A, 0x3F, 0x5E, 0x6D, 0x7C, 0x8B, 0x9A,  // client_order_id
@@ -152,21 +138,21 @@ TEST_F(EncodeTest, SerializesNewOrderBody) {
                              0x4A, 0x39, 0x28, 0x17, 0x06, 0x35, 0x24, 0x13   // limit_px
         );
 
-    EXPECT_THAT(view_.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
-    EXPECT_THAT(Tail(bytesWritten), testing::Each(TestHelpers::Sentinel));
+    EXPECT_THAT(view.first(bytesWritten), testing::ElementsAreArray(expectedBuffer));
+    EXPECT_THAT(Tail(bytesWritten), testing::Each(CodecTestHelpers::Sentinel));
 }
 
-TEST_F(EncodeTest, SerializesExecReportBody) {
+TEST_F(CodecTest, SerializesExecReportBody) {
     using namespace Slipstream;
 
     constexpr std::size_t bytesExpected =
         Codec::Constants::FrameHeaderBytes + Codec::MsgTraits<Messages::ExecReportBody>::body_len;
-    const std::size_t bytesWritten = Codec::Encode(TestBodies::SampleExecReportBody, view_);
+    const std::size_t bytesWritten = Codec::Encode(TestBodies::SampleExecReportBody, view);
 
     ASSERT_EQ(bytesWritten, bytesExpected);
 
     constexpr std::array<std::byte, bytesExpected> expectedBuffer =
-        TestHelpers::ToBytes(0x1E, 0x00,  // body_len
+        EncodeTestHelpers::ToBytes(0x1E, 0x00,  // body_len
                              0x0B,        // msg_type (EXEC_REPORT)
                              0x01,        // version
                              0x30, 0x41, 0x52, 0x63, 0x74, 0x85, 0x96, 0xA7,  // client_order_id
@@ -177,6 +163,6 @@ TEST_F(EncodeTest, SerializesExecReportBody) {
                              0x04  // reason_code (THROTTLE)
         );
 
-    EXPECT_THAT(view_.first(bytesExpected), testing::ElementsAreArray(expectedBuffer));
-    EXPECT_THAT(Tail(bytesWritten), testing::Each(TestHelpers::Sentinel));
+    EXPECT_THAT(view.first(bytesExpected), testing::ElementsAreArray(expectedBuffer));
+    EXPECT_THAT(Tail(bytesWritten), testing::Each(CodecTestHelpers::Sentinel));
 }

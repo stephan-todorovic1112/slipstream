@@ -11,32 +11,9 @@
 #include "body_printers.hpp"
 #include "wire_offsets.hpp"
 #include "test_bodies.hpp"
+#include "codec_test.hpp"
 
-namespace DecodeTestHelpers {
-
-    constexpr std::size_t BufferSize{64};
-    constexpr std::byte Sentinel{0xFF};
-
-}
-
-class DecodeTests : public testing::Test {
-protected:
-
-    DecodeTests() : encoded_view(buffer) {
-        buffer.fill(DecodeTestHelpers::Sentinel);
-    }
-    std::array<std::byte, DecodeTestHelpers::BufferSize> buffer;
-    std::span<std::byte, DecodeTestHelpers::BufferSize> encoded_view;
-
-    std::size_t EncodeBody(const Slipstream::Messages::Body& body) {
-        return std::visit([this](const auto& alternative) -> std::size_t {
-            return Slipstream::Codec::Encode(alternative, this->encoded_view);
-        }, body);
-    }
-
-};
-
-class DecodeSuccessTest : public DecodeTests,
+class DecodeSuccessTest : public CodecTest,
 public testing::WithParamInterface<Slipstream::Messages::Body> {};
 
 TEST_P(DecodeSuccessTest, RoundTripSuccess) {
@@ -116,14 +93,14 @@ INSTANTIATE_TEST_SUITE_P(AllBodiesEnumCoverage, DecodeSuccessTest, testing::Valu
 
 // Failure Test
 
-TEST_F(DecodeTests, RejectsMalformedMsgType) {
+TEST_F(CodecTest, RejectsMalformedMsgType) {
     using namespace Slipstream;
 
     constexpr Messages::HeartbeatBody body{
         .ts_ns = 0x9E'8D'7C'6B'5A'49'38'27,
     };
 
-    const std::size_t bytes_written = Codec::Encode(body, encoded_view);
+    const std::size_t bytes_written = Codec::Encode(body, view);
 
     buffer[WireOffsets::MsgTypeOffset] = std::byte{55};
 
@@ -136,14 +113,14 @@ TEST_F(DecodeTests, RejectsMalformedMsgType) {
 
 }
 
-TEST_F(DecodeTests, RejectsTypeLenMismatch) {
+TEST_F(CodecTest, RejectsTypeLenMismatch) {
     using namespace Slipstream;
 
     constexpr Messages::HeartbeatBody body{
         .ts_ns = 0x9E'8D'7C'6B'5A'49'38'27,
     };
 
-    const std::size_t bytes_written = Codec::Encode(body, encoded_view);
+    const std::size_t bytes_written = Codec::Encode(body, view);
 
     buffer[WireOffsets::BodyLengthLowByteOffset] = std::byte{44};
     buffer[WireOffsets::BodyLengthHighByteOffset] = std::byte{00};
@@ -157,14 +134,14 @@ TEST_F(DecodeTests, RejectsTypeLenMismatch) {
 
 }
 
-TEST_F(DecodeTests, RejectsInvalidVersionNumber) {
+TEST_F(CodecTest, RejectsInvalidVersionNumber) {
     using namespace Slipstream;
 
     constexpr Messages::HeartbeatBody body{
         .ts_ns = 0x9E'8D'7C'6B'5A'49'38'27,
     };
 
-    const std::size_t bytes_written = Codec::Encode(body, encoded_view);
+    const std::size_t bytes_written = Codec::Encode(body, view);
 
     buffer[WireOffsets::VersionOffset] = std::byte{2};
 
@@ -184,7 +161,7 @@ struct DecodeRejectData {
     Slipstream::Codec::DecodeError expected;
 };
 
-class DecodeFailureTest : public DecodeTests,
+class DecodeFailureTest : public CodecTest,
 public testing::WithParamInterface<DecodeRejectData> {};
 
 TEST_P(DecodeFailureTest, RejectsEnumByteOutOfRange) {
