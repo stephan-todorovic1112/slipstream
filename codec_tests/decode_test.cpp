@@ -60,6 +60,60 @@ INSTANTIATE_TEST_SUITE_P(AllBodies, DecodeSuccessTest, testing::Values(
     TestBodies::SampleExecReportBody
     ));
 
+constexpr auto mutate_trade_body_aggressor = [](const Slipstream::Messages::Aggressor aggressor) {
+    Slipstream::Messages::TradeBody mutated_body = TestBodies::SampleTradeBody;
+    mutated_body.aggressor = aggressor;
+    return mutated_body;
+};
+
+constexpr auto mutate_session_control_body_session_state = [](const Slipstream::Messages::SessionState state) {
+    Slipstream::Messages::SessionControlBody mutated_body = TestBodies::SampleSessionControlBody;
+    mutated_body.state = state;
+    return mutated_body;
+};
+
+constexpr auto mutate_new_order_body_order_status = [](const Slipstream::Messages::OrderStatus status) {
+    Slipstream::Messages::NewOrderBody mutated_body = TestBodies::SampleNewOrderBody;
+    mutated_body.status = status;
+    return mutated_body;
+};
+
+constexpr auto mutate_new_order_body_side = [](const Slipstream::Messages::Side side) {
+    Slipstream::Messages::NewOrderBody mutated_body = TestBodies::SampleNewOrderBody;
+    mutated_body.side = side;
+    return mutated_body;
+};
+
+constexpr auto mutate_exec_report_body_report_status = [](const Slipstream::Messages::ReportStatus status) {
+    Slipstream::Messages::ExecReportBody mutated_body = TestBodies::SampleExecReportBody;
+    mutated_body.status = status;
+    return mutated_body;
+};
+
+constexpr auto mutate_exec_report_body_reason_code = [](const Slipstream::Messages::ReasonCode reason_code) {
+    Slipstream::Messages::ExecReportBody mutated_body = TestBodies::SampleExecReportBody;
+    mutated_body.reason_code = reason_code;
+    return mutated_body;
+};
+
+
+// All Enum Coverage
+INSTANTIATE_TEST_SUITE_P(AllBodiesEnumCoverage, DecodeSuccessTest, testing::Values(
+    mutate_trade_body_aggressor(Slipstream::Messages::Aggressor::Buyer),
+    mutate_trade_body_aggressor(Slipstream::Messages::Aggressor::Unknown),
+    mutate_session_control_body_session_state(Slipstream::Messages::SessionState::Open),
+    mutate_session_control_body_session_state(Slipstream::Messages::SessionState::Halt),
+    mutate_new_order_body_order_status(Slipstream::Messages::OrderStatus::Rejected),
+    mutate_new_order_body_side(Slipstream::Messages::Side::Sell),
+    mutate_exec_report_body_report_status(Slipstream::Messages::ReportStatus::Ack),
+    mutate_exec_report_body_report_status(Slipstream::Messages::ReportStatus::Fill),
+    mutate_exec_report_body_report_status(Slipstream::Messages::ReportStatus::Partial),
+    mutate_exec_report_body_reason_code(Slipstream::Messages::ReasonCode::None),
+    mutate_exec_report_body_reason_code(Slipstream::Messages::ReasonCode::Risk),
+    mutate_exec_report_body_reason_code(Slipstream::Messages::ReasonCode::Price),
+    mutate_exec_report_body_reason_code(Slipstream::Messages::ReasonCode::Size)
+    ));
+
 // Failure Test
 
 TEST_F(DecodeTests, RejectsMalformedMsgType) {
