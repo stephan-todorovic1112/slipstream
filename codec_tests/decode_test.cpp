@@ -177,27 +177,67 @@ TEST_F(DecodeTests, RejectsInvalidVersionNumber) {
 
 }
 
-TEST_F(DecodeTests, RejectsEnumByteOutOfRange) {
+struct DecodeRejectData {
+    Slipstream::Messages::Body body;
+    std::size_t offset;
+    std::byte bad_byte;
+    Slipstream::Codec::DecodeError expected;
+};
+
+class DecodeFailureTest : public DecodeTests,
+public testing::WithParamInterface<DecodeRejectData> {};
+
+TEST_P(DecodeFailureTest, RejectsEnumByteOutOfRange) {
     using namespace Slipstream;
 
-    constexpr Messages::TradeBody body{
-        .symbol = {'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'},
-        .ts_ns = 0xD7'C8'B9'AA'9B'8C'7D'5E,
-        .qty = 0xF1'E2'D3'C4,
-        .px = 0x4F'3E'2D'1C'0B'7A'59'48,
-        .aggressor = Messages::Aggressor::Seller,
-        .trade_id = 0x37'26'15'04'73'5F'4E'3D,
-    };
+    DecodeRejectData data = GetParam();
 
-    const std::size_t bytes_written = Codec::Encode(body, encoded_view);
+    const std::size_t bytes_written = EncodeBody(data.body);
 
-    buffer[WireOffsets::TradeBodyAggressorOffset] = std::byte{'E'};
+    buffer[data.offset] = data.bad_byte;
 
     const std::span<const std::byte> decoded_view(buffer.data(), bytes_written);
-
     const std::expected<Messages::Body, Codec::DecodeError> result = Codec::Decode(decoded_view);
 
     ASSERT_FALSE(result.has_value());
-    ASSERT_EQ(result.error(), Codec::DecodeError::EnumByteOutOfRange);
-
+    ASSERT_EQ(result.error(), data.expected);
 }
+
+INSTANTIATE_TEST_SUITE_P(AllBodyEnumCorruption, DecodeFailureTest, testing::Values(
+DecodeRejectData{
+    .body = TestBodies::SampleTradeBody,
+    .offset = WireOffsets::TradeBodyAggressorOffset,
+    .bad_byte = std::byte{'E'},
+    .expected = Slipstream::Codec::DecodeError::EnumByteOutOfRange
+},
+DecodeRejectData{
+    .body = TestBodies::SampleSessionControlBody,
+    .offset = WireOffsets::SessionControlBodySessionStateOffset,
+    .bad_byte = std::byte{3},
+    .expected = Slipstream::Codec::DecodeError::EnumByteOutOfRange
+},
+DecodeRejectData{
+    .body = TestBodies::SampleNewOrderBody,
+    .offset = WireOffsets::NewOrderBodyOrderStatusOffset,
+    .bad_byte = std::byte{'C'},
+    .expected = Slipstream::Codec::DecodeError::EnumByteOutOfRange
+},
+DecodeRejectData{
+    .body = TestBodies::SampleNewOrderBody,
+    .offset = WireOffsets::NewOrderBodySideOffset,
+    .bad_byte = std::byte{'X'},
+    .expected = Slipstream::Codec::DecodeError::EnumByteOutOfRange
+},
+DecodeRejectData{
+    .body = TestBodies::SampleExecReportBody,
+    .offset = WireOffsets::ExecReportBodyReportStatusOffset,
+    .bad_byte = std::byte{4},
+    .expected = Slipstream::Codec::DecodeError::EnumByteOutOfRange
+},
+DecodeRejectData{
+    .body = TestBodies::SampleExecReportBody,
+    .offset = WireOffsets::ExecReportBodyReasonCodeOffset,
+    .bad_byte = std::byte{5},
+    .expected = Slipstream::Codec::DecodeError::EnumByteOutOfRange
+}
+));
