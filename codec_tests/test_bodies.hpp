@@ -2,6 +2,10 @@
 #include "slipstream/messages/gcmd.hpp"
 #include "slipstream/messages/gcoe.hpp"
 
+/*
+ * Do not modify these test bodies, encode_test.cpp rely on these
+ * exact byte values for comparison.
+*/
 namespace TestBodies {
 
     constexpr Slipstream::Messages::QuoteBody SampleQuoteBody{
