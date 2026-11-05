@@ -17,10 +17,10 @@ namespace WireOffsets {
 
     // New Order Body
     constexpr std::size_t NewOrderBodyOrderStatusOffset = 24;
-    constexpr std::size_t NewOrderBodySideOffset = 44;
+    constexpr std::size_t NewOrderBodySideOffset = 41;
 
     // Exec Report Body
     constexpr std::size_t ExecReportBodyReportStatusOffset = 20;
-    constexpr std::size_t ExecReportBodyReasonCodeOffset = 36;
+    constexpr std::size_t ExecReportBodyReasonCodeOffset = 33;
 
 }
