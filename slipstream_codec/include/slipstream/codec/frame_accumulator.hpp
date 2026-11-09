@@ -47,7 +47,7 @@ namespace Slipstream::Codec {
         std::byte* write{buffer.data()};
 
         void Compact() {
-            std::size_t size = static_cast<std::size_t>(write - read);
+            auto size = static_cast<std::size_t>(write - read);
 
             // No unconsumed bytes
             if (size == 0) {
@@ -130,7 +130,7 @@ namespace Slipstream::Codec {
                 return std::unexpected<FrameReadError>{
                     {
                         .result = FrameReadErrorResult::CloseConnection,
-                        .underlying_error = std::nullopt
+                        .underlying_error = std::nullopt,
                     }};
             }
 
@@ -145,6 +145,10 @@ namespace Slipstream::Codec {
             const auto decoded = Decode(view);
 
             read += full_msg_size;
+
+            if (read == write) {
+                read = write = buffer.data();
+            }
 
             if (!decoded.has_value()) {
                 return std::unexpected{ GetFrameError(decoded.error())};

@@ -16,9 +16,9 @@ protected:
     Slipstream::Codec::FrameAccumulator<> accumulator;
     static constexpr std::size_t accumulator_capacity = decltype(accumulator)::GetCapacity();
 
-    template<size_t Size>
-    requires (Size != std::dynamic_extent && Size
-        >= Slipstream::Codec::Constants::FrameHeaderBytes + Slipstream::Codec::MaxSizeMessageBody)
+    template<std::size_t Size>
+    requires (Size != std::dynamic_extent
+        && Size >= Slipstream::Codec::Constants::FrameHeaderBytes + Slipstream::Codec::MaxSizeMessageBody)
     std::size_t EncodeBody(const Slipstream::Messages::Body& msg_body, std::span<std::byte, Size> buffer) {
         return std::visit([&buffer](const auto& alternative) {
             return Slipstream::Codec::Encode(alternative, buffer);
@@ -45,12 +45,18 @@ TEST_P(AccumulatorTest, FullFrameSuccess) {
 
     ASSERT_EQ(GetParam(), body.value());
 
+    // After Writing / Reading a Frame there should be no Frames left in the accumulator's buffer
+    // We assert that GetFrame() does not result in an error AND returns std::nullopt
+    auto next_frame = accumulator.GetFrame();
+    ASSERT_TRUE(next_frame.has_value());
+    ASSERT_EQ(next_frame.value(), std::nullopt);
+
     // After reading a full frame the accumulator should have consumed that frame
-    // So the next call to GetFreeSpace() should have
+    // with nothing left in the accumulator. This should result in resetting the
+    // read / write ptrs in the buffer to the beginning.
+    ASSERT_EQ(accumulator_capacity, accumulator.GetFreeSpace().size());
 
-    ASSERT_EQ(accumulator_capacity - bytes_written, accumulator.GetFreeSpace().size());
-
-};
+}
 
 INSTANTIATE_TEST_SUITE_P(AllBodies, AccumulatorTest, testing::Values(
     TestBodies::SampleQuoteBody,
