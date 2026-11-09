@@ -110,3 +110,44 @@ INSTANTIATE_TEST_SUITE_P(AllBodies, AccumulatorTest, testing::Values(
     TestBodies::SampleNewOrderBody,
     TestBodies::SampleExecReportBody
     ));
+
+TEST_F(AccumulatorTest, MultiFrameWriteSuccess) {
+    using namespace Slipstream;
+
+    constexpr Messages::Body body_1 = TestBodies::SampleQuoteBody;
+    constexpr Messages::Body body_2 = TestBodies::SampleTradeBody;
+
+    constexpr std::size_t view_size = Codec::Constants::FrameHeaderBytes
+    + Codec::MaxSizeMessageBody;
+
+    // Simulate one recv() call with two messages
+    const auto buffer = accumulator.GetFreeSpace();
+    const std::size_t bytes_written_1 = EncodeBodyWithBuffer(body_1,
+        buffer.subspan<0, view_size>());
+
+    const std::size_t bytes_written_2 = EncodeBodyWithBuffer(body_2,
+        buffer.subspan(bytes_written_1).first<view_size>());
+
+    accumulator.SetBytesWritten(bytes_written_1 + bytes_written_2);
+
+    const auto result_1 = accumulator.GetFrame();
+    const auto result_2 = accumulator.GetFrame();
+    const auto result_3 = accumulator.GetFrame();
+
+    // Assert No Errors from Decoding
+    ASSERT_TRUE(result_1.has_value());
+    ASSERT_TRUE(result_2.has_value());
+    ASSERT_TRUE(result_3.has_value());
+
+    // Assert Result 1/2 is not null AND matches body_1 / body_2
+    const auto result_1_body = result_1.value();
+    const auto result_2_body = result_2.value();
+    ASSERT_TRUE(result_1_body.has_value());
+    ASSERT_EQ(result_1_body.value(), body_1);
+    ASSERT_TRUE(result_2_body.has_value());
+    ASSERT_EQ(result_2_body.value(), body_2);
+    ASSERT_EQ(result_3.value(), std::nullopt);
+
+    // Assert Full Capacity
+    ASSERT_EQ(accumulator_capacity, accumulator.GetFreeSpace().size());
+}
