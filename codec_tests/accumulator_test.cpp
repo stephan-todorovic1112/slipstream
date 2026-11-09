@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <span>
 #include <variant>
@@ -19,11 +20,12 @@ protected:
     template<std::size_t Size>
     requires (Size != std::dynamic_extent
         && Size >= Slipstream::Codec::Constants::FrameHeaderBytes + Slipstream::Codec::MaxSizeMessageBody)
-    std::size_t EncodeBody(const Slipstream::Messages::Body& msg_body, std::span<std::byte, Size> buffer) {
+    std::size_t EncodeBodyWithBuffer(const Slipstream::Messages::Body& msg_body, std::span<std::byte, Size> buffer) {
         return std::visit([&buffer](const auto& alternative) {
             return Slipstream::Codec::Encode(alternative, buffer);
         }, msg_body);
     }
+
 };
 
 TEST_P(AccumulatorTest, FullFrameSuccess) {
@@ -34,7 +36,7 @@ TEST_P(AccumulatorTest, FullFrameSuccess) {
 
     const std::span<std::byte, MsgSize> msg_body_view = buffer.subspan<0, MsgSize>();
 
-    const std::size_t bytes_written = EncodeBody(GetParam(), msg_body_view);
+    const std::size_t bytes_written = EncodeBodyWithBuffer(GetParam(), msg_body_view);
     accumulator.SetBytesWritten(bytes_written);
 
     const auto result = accumulator.GetFrame();
@@ -58,6 +60,48 @@ TEST_P(AccumulatorTest, FullFrameSuccess) {
 
 }
 
+TEST_P(AccumulatorTest, OneByteChunksSuccess) {
+    using namespace Slipstream;
+
+    // Write the MsgBody into temp buffer, so we can copy one byte at a time
+    constexpr std::size_t MsgSize = Codec::Constants::FrameHeaderBytes + Codec::MaxSizeMessageBody;
+    std::array<std::byte, MsgSize> temp_buffer{};
+    const std::span temp_view = temp_buffer;
+    const std::size_t total_msg_size = EncodeBodyWithBuffer(GetParam(), temp_view);
+
+    // Write one byte at a time into accumulator buffer
+    std::size_t offset{0UZ};
+    for (; offset < total_msg_size - 1; ++offset) {
+        std::span<std::byte> buffer = accumulator.GetFreeSpace();
+        buffer[0] = temp_buffer[offset];
+        accumulator.SetBytesWritten(1);
+        auto result = accumulator.GetFrame();
+        ASSERT_TRUE(result.has_value()); // does not error
+        ASSERT_EQ(result.value(), std::nullopt); // Is std::nullopt since we dont have full frame
+    }
+    // Write Last Byte
+    std::span<std::byte> buffer = accumulator.GetFreeSpace();
+    buffer[0] = temp_buffer[offset];
+    accumulator.SetBytesWritten(1);
+
+    // Check for No Error
+    auto result = accumulator.GetFrame();
+    ASSERT_TRUE(result.has_value());
+
+    // Check for Not Null AND the body is equal to the parameter
+    const auto body = result.value();
+    ASSERT_TRUE(body.has_value());
+    ASSERT_EQ(body.value(), GetParam());
+
+    // Calling GetFrame() again should return nullopt
+    auto next_frame = accumulator.GetFrame();
+    ASSERT_TRUE(next_frame.has_value());
+    ASSERT_EQ(next_frame.value(), std::nullopt);
+
+    // Buffer read / write reset to 0
+    ASSERT_EQ(accumulator_capacity, accumulator.GetFreeSpace().size());
+}
+
 INSTANTIATE_TEST_SUITE_P(AllBodies, AccumulatorTest, testing::Values(
     TestBodies::SampleQuoteBody,
     TestBodies::SampleTradeBody,
@@ -66,4 +110,3 @@ INSTANTIATE_TEST_SUITE_P(AllBodies, AccumulatorTest, testing::Values(
     TestBodies::SampleNewOrderBody,
     TestBodies::SampleExecReportBody
     ));
-
