@@ -155,6 +155,65 @@ TEST_F(AccumulatorBodiesTest, MultiFrameWriteSuccess) {
     ASSERT_EQ(accumulator_capacity, accumulator.GetFreeSpace().size());
 }
 
+TEST_F(AccumulatorBodiesTest, DropCorruptedContinueValidSuccess) {
+    using namespace Slipstream;
+
+    constexpr Messages::Body body_1 = TestBodies::SampleTradeBody;
+    constexpr Messages::Body body_2 = TestBodies::SampleExecReportBody;
+
+    constexpr std::size_t view_size = Codec::Constants::FrameHeaderBytes
+    + Codec::MaxSizeMessageBody;
+
+    // Simulate one recv() call with two messages
+    const auto buffer = accumulator.GetFreeSpace();
+    const std::size_t bytes_written_1 = EncodeBodyWithBuffer(body_1,
+        buffer.subspan<0, view_size>());
+
+    // Corrupt Enum Byte of body_1
+    buffer[WireOffsets::TradeBodyAggressorOffset] = std::byte{'E'};
+
+    const std::size_t bytes_written_2 = EncodeBodyWithBuffer(body_2,
+        buffer.subspan(bytes_written_1).first<view_size>());
+
+    accumulator.SetBytesWritten(bytes_written_1 + bytes_written_2);
+
+    // First Result should come back as FrameReadError with CorruptedBody / EnumByteOutOfRange
+    const auto result_1 = accumulator.GetFrame();
+    ASSERT_FALSE(result_1.has_value());
+
+    const auto [frame_read_error, underlying_error] = result_1.error();
+    ASSERT_EQ(frame_read_error, Codec::FrameReadErrorResult::CorruptedBody);
+    ASSERT_EQ(underlying_error, Codec::DecodeError::EnumByteOutOfRange);
+
+    // Second Body should be valid (no error) and match body_2 (not null)
+    const auto result_2 = accumulator.GetFrame();
+    ASSERT_TRUE(result_2.has_value());
+    const auto result_2_body = result_2.value();
+    ASSERT_TRUE(result_2_body.has_value());
+    ASSERT_EQ(result_2_body.value(), body_2);
+
+    const auto result_3 = accumulator.GetFrame();
+    ASSERT_TRUE(result_3.has_value());
+
+    // Third call to GetFrame() should come back nullopt with no error
+    ASSERT_EQ(result_3.value(), std::nullopt);
+
+    // Assert Full Capacity
+    ASSERT_EQ(accumulator_capacity, accumulator.GetFreeSpace().size());
+}
+
+TEST_F(AccumulatorBodiesTest, EmptyAccumulatorReturnsNullAndFullCapacity) {
+    using namespace Slipstream;
+
+    const auto result = accumulator.GetFrame();
+    ASSERT_TRUE(result.has_value());
+
+    const auto value = result.value();
+    ASSERT_EQ(value, std::nullopt);
+
+    ASSERT_EQ(accumulator_capacity, accumulator.GetFreeSpace().size());
+}
+
 // Error Tests
 
 TEST_F(AccumulatorBodiesTest, CorruptedBodyLengthFails) {
@@ -268,7 +327,7 @@ struct FrameAccumulatorRejectData {
 
 using AccumulatorEnumFailureTest = AccumulatorTest<FrameAccumulatorRejectData>;
 
-TEST_P(AccumulatorEnumFailureTest, CorruptedEnumByteFails) {
+TEST_P(AccumulatorEnumFailureTest, CorruptedEnumByteFailsCleanSucceeds) {
     using namespace Slipstream;
 
     auto [body, offset, bad_byte, expected_result] = GetParam();
