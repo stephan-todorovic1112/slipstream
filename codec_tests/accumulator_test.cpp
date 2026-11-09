@@ -10,9 +10,10 @@
 #include "slipstream/codec/frame_accumulator.hpp"
 #include "slipstream/codec/frame_header.hpp"
 #include "slipstream/codec/msg_traits.hpp"
+#include "wire_offsets.hpp"
 
-
-class AccumulatorTest : public testing::TestWithParam<Slipstream::Messages::Body> {
+template <typename T>
+class AccumulatorTest : public testing::TestWithParam<T> {
 protected:
     Slipstream::Codec::FrameAccumulator<> accumulator;
     static constexpr std::size_t accumulator_capacity = decltype(accumulator)::GetCapacity();
@@ -28,7 +29,9 @@ protected:
 
 };
 
-TEST_P(AccumulatorTest, FullFrameSuccess) {
+using AccumulatorBodiesTest = AccumulatorTest<Slipstream::Messages::Body>;
+
+TEST_P(AccumulatorBodiesTest, FullFrameSuccess) {
     using namespace Slipstream;
     constexpr std::size_t MsgSize = Codec::Constants::FrameHeaderBytes + Codec::MaxSizeMessageBody;
 
@@ -60,7 +63,7 @@ TEST_P(AccumulatorTest, FullFrameSuccess) {
 
 }
 
-TEST_P(AccumulatorTest, OneByteChunksSuccess) {
+TEST_P(AccumulatorBodiesTest, OneByteChunksSuccess) {
     using namespace Slipstream;
 
     // Write the MsgBody into temp buffer, so we can copy one byte at a time
@@ -102,7 +105,7 @@ TEST_P(AccumulatorTest, OneByteChunksSuccess) {
     ASSERT_EQ(accumulator_capacity, accumulator.GetFreeSpace().size());
 }
 
-INSTANTIATE_TEST_SUITE_P(AllBodies, AccumulatorTest, testing::Values(
+INSTANTIATE_TEST_SUITE_P(AllBodies, AccumulatorBodiesTest, testing::Values(
     TestBodies::SampleQuoteBody,
     TestBodies::SampleTradeBody,
     TestBodies::SampleHeartbeatBody,
@@ -111,7 +114,7 @@ INSTANTIATE_TEST_SUITE_P(AllBodies, AccumulatorTest, testing::Values(
     TestBodies::SampleExecReportBody
     ));
 
-TEST_F(AccumulatorTest, MultiFrameWriteSuccess) {
+TEST_F(AccumulatorBodiesTest, MultiFrameWriteSuccess) {
     using namespace Slipstream;
 
     constexpr Messages::Body body_1 = TestBodies::SampleQuoteBody;
@@ -151,3 +154,180 @@ TEST_F(AccumulatorTest, MultiFrameWriteSuccess) {
     // Assert Full Capacity
     ASSERT_EQ(accumulator_capacity, accumulator.GetFreeSpace().size());
 }
+
+// Error Tests
+
+TEST_F(AccumulatorBodiesTest, CorruptedBodyLengthFails) {
+    using namespace Slipstream;
+
+    constexpr Messages::Body quote_body = TestBodies::SampleQuoteBody;
+
+    const auto buffer = accumulator.GetFreeSpace();
+    const std::size_t bytes_written = EncodeBodyWithBuffer(quote_body,
+        buffer.subspan<0,Codec::MinimumSpaceNeeded>());
+
+    // Corrupt Body Length to be MaxSizeMessageBody(50) + 1 = 51 = 0x33
+    buffer[WireOffsets::BodyLengthLowByteOffset] = std::byte{0x33};
+    buffer[WireOffsets::BodyLengthHighByteOffset] = std::byte{0x00};
+
+    accumulator.SetBytesWritten(bytes_written);
+
+    auto result = accumulator.GetFrame();
+
+    // Assert that result contains an error
+    ASSERT_FALSE(result.has_value());
+
+    const auto [frame_read_result, underlying_error] = result.error();
+    ASSERT_EQ(frame_read_result, Codec::FrameReadErrorResult::CloseConnection);
+    ASSERT_EQ(underlying_error, std::nullopt);
+
+}
+
+TEST_F(AccumulatorBodiesTest, CorruptedVersionNumberFails) {
+    using namespace Slipstream;
+
+    constexpr Messages::Body trade_body = TestBodies::SampleTradeBody;
+
+    const auto buffer = accumulator.GetFreeSpace();
+    const std::size_t bytes_written = EncodeBodyWithBuffer(trade_body,buffer.subspan<0,Codec::MinimumSpaceNeeded>());
+
+    // Corrupt Version Number to be 2
+    buffer[WireOffsets::VersionOffset] = std::byte{0x02};
+
+    accumulator.SetBytesWritten(bytes_written);
+
+    const auto result = accumulator.GetFrame();
+
+    // Assert Result Contains an error
+    ASSERT_FALSE(result.has_value());
+
+    const auto [frame_read_error, underlying_error] = result.error();
+
+    ASSERT_EQ(frame_read_error, Codec::FrameReadErrorResult::CloseConnection);
+    ASSERT_EQ(underlying_error, Codec::DecodeError::InvalidVersionNumber);
+
+}
+
+TEST_F(AccumulatorBodiesTest, CorruptedMsgTypeFails) {
+    using namespace Slipstream;
+
+    constexpr Messages::Body heartbeat_body = TestBodies::SampleHeartbeatBody;
+
+    const auto buffer = accumulator.GetFreeSpace();
+    const std::size_t bytes_written = EncodeBodyWithBuffer(heartbeat_body,buffer.subspan<0,Codec::MinimumSpaceNeeded>());
+
+    // Corrupt Message Type to be 12 (max is 11 for ExecReport)
+    buffer[WireOffsets::MsgTypeOffset] = std::byte{0x0C};
+
+    accumulator.SetBytesWritten(bytes_written);
+
+    const auto result = accumulator.GetFrame();
+
+    // Assert Result Contains an error
+    ASSERT_FALSE(result.has_value());
+
+    const auto [frame_read_error, underlying_error] = result.error();
+
+    ASSERT_EQ(frame_read_error, Codec::FrameReadErrorResult::CloseConnection);
+    ASSERT_EQ(underlying_error, Codec::DecodeError::MalformedMsgType);
+
+}
+
+TEST_F(AccumulatorBodiesTest, BodyLenMsgTypeMismatchFails) {
+    using namespace Slipstream;
+
+    constexpr Messages::Body session_control_body = TestBodies::SampleSessionControlBody;
+
+    const auto buffer = accumulator.GetFreeSpace();
+    const std::size_t bytes_written = EncodeBodyWithBuffer(session_control_body,buffer.subspan<0,Codec::MinimumSpaceNeeded>());
+
+    // Corrupt Body Len of frame header to be smaller than MsgTraits<SessionControlBody>::body_len
+    buffer[WireOffsets::BodyLengthLowByteOffset] = std::byte{0x08};
+    buffer[WireOffsets::BodyLengthHighByteOffset] = std::byte{0x00};
+
+    accumulator.SetBytesWritten(bytes_written);
+
+    const auto result = accumulator.GetFrame();
+
+    // Assert Result Contains an error
+    ASSERT_FALSE(result.has_value());
+
+    const auto [frame_read_error, underlying_error] = result.error();
+
+    ASSERT_EQ(frame_read_error, Codec::FrameReadErrorResult::CloseConnection);
+    ASSERT_EQ(underlying_error, Codec::DecodeError::TypeLenMismatch);
+
+}
+
+struct FrameAccumulatorRejectData {
+    Slipstream::Messages::Body body;
+    std::size_t offset;
+    std::byte bad_byte;
+    Slipstream::Codec::FrameReadError expected_result;
+};
+
+using AccumulatorEnumFailureTest = AccumulatorTest<FrameAccumulatorRejectData>;
+
+TEST_P(AccumulatorEnumFailureTest, CorruptedEnumByteFails) {
+    using namespace Slipstream;
+
+    auto [body, offset, bad_byte, expected_result] = GetParam();
+
+    auto buffer = accumulator.GetFreeSpace();
+    const std::size_t bytes_written = EncodeBodyWithBuffer(body,buffer.subspan<0,Codec::MinimumSpaceNeeded>());
+
+    buffer[offset] = bad_byte;
+
+    accumulator.SetBytesWritten(bytes_written);
+
+    const auto result = accumulator.GetFrame();
+    ASSERT_FALSE(result.has_value());
+
+    const auto [frame_read_error, underlying_error] = result.error();
+    ASSERT_EQ(frame_read_error, expected_result.result);
+    ASSERT_EQ(underlying_error, expected_result.underlying_error);
+}
+
+constexpr Slipstream::Codec::FrameReadError ExpectedAccumulatorCorruptedEnumResult {
+    .result = Slipstream::Codec::FrameReadErrorResult::CorruptedBody,
+    .underlying_error = Slipstream::Codec::DecodeError::EnumByteOutOfRange,
+};
+
+INSTANTIATE_TEST_SUITE_P(AllAccumulatorEnumCorruption, AccumulatorEnumFailureTest, testing::Values(
+FrameAccumulatorRejectData{
+    .body = TestBodies::SampleTradeBody,
+    .offset = WireOffsets::TradeBodyAggressorOffset,
+    .bad_byte = std::byte{'E'},
+    .expected_result = ExpectedAccumulatorCorruptedEnumResult,
+},
+FrameAccumulatorRejectData{
+    .body = TestBodies::SampleSessionControlBody,
+    .offset = WireOffsets::SessionControlBodySessionStateOffset,
+    .bad_byte = std::byte{3},
+    .expected_result = ExpectedAccumulatorCorruptedEnumResult
+},
+FrameAccumulatorRejectData{
+    .body = TestBodies::SampleNewOrderBody,
+    .offset = WireOffsets::NewOrderBodyOrderStatusOffset,
+    .bad_byte = std::byte{'C'},
+    .expected_result = ExpectedAccumulatorCorruptedEnumResult
+},
+FrameAccumulatorRejectData{
+    .body = TestBodies::SampleNewOrderBody,
+    .offset = WireOffsets::NewOrderBodySideOffset,
+    .bad_byte = std::byte{'X'},
+    .expected_result = ExpectedAccumulatorCorruptedEnumResult
+},
+FrameAccumulatorRejectData{
+    .body = TestBodies::SampleExecReportBody,
+    .offset = WireOffsets::ExecReportBodyReportStatusOffset,
+    .bad_byte = std::byte{4},
+    .expected_result = ExpectedAccumulatorCorruptedEnumResult
+},
+FrameAccumulatorRejectData{
+    .body = TestBodies::SampleExecReportBody,
+    .offset = WireOffsets::ExecReportBodyReasonCodeOffset,
+    .bad_byte = std::byte{5},
+    .expected_result = ExpectedAccumulatorCorruptedEnumResult
+}
+));
