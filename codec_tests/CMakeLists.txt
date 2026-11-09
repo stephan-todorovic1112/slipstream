@@ -12,6 +12,7 @@ add_executable(
         encode_test.cpp
         msg_assertion_test.cpp
         decode_test.cpp
+        accumulator_test.cpp
 )
 
 target_link_libraries(

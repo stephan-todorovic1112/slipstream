@@ -9,7 +9,7 @@ NamespaceIndentation: All
 AccessModifierOffset: -4
 
 # Layout
-ColumnLimit:          100
+ColumnLimit:          120
 
 # Files
 InsertNewlineAtEOF:   true
