@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstring>
 #include <cstddef>
 #include <span>
 #include <variant>
@@ -12,10 +13,10 @@
 #include "slipstream/codec/msg_traits.hpp"
 #include "wire_offsets.hpp"
 
-template <typename T>
+template <typename T, size_t Capacity = Slipstream::Codec::DefaultCapacity>
 class AccumulatorTest : public testing::TestWithParam<T> {
 protected:
-    Slipstream::Codec::FrameAccumulator<> accumulator;
+    Slipstream::Codec::FrameAccumulator<Capacity> accumulator;
     static constexpr std::size_t accumulator_capacity = decltype(accumulator)::GetCapacity();
 
     template<std::size_t Size>
@@ -212,6 +213,69 @@ TEST_F(AccumulatorBodiesTest, EmptyAccumulatorReturnsNullAndFullCapacity) {
     ASSERT_EQ(value, std::nullopt);
 
     ASSERT_EQ(accumulator_capacity, accumulator.GetFreeSpace().size());
+}
+
+using SmallAccumulatorBodiesTest = AccumulatorTest<Slipstream::Messages::Body, Slipstream::Codec::MinimumSpaceNeeded + 1>;
+
+TEST_F(SmallAccumulatorBodiesTest, CompactSuccess) {
+    using namespace Slipstream;
+
+    // Write a Full Frame into the Buffer
+    constexpr Messages::Body body_1 = TestBodies::SampleTradeBody;
+    auto buffer = accumulator.GetFreeSpace();
+    std::size_t bytes_written_1 = EncodeBodyWithBuffer(body_1,buffer.subspan<0, Codec::MinimumSpaceNeeded>());
+    accumulator.SetBytesWritten(bytes_written_1);
+
+    // Temp Buffer to store 2nd Frame
+    constexpr Messages::Body body_2 = TestBodies::SampleHeartbeatBody;
+    std::array<std::byte, Codec::MinimumSpaceNeeded> temp_buffer{};
+    std::span temp_view = temp_buffer;
+
+    const std::size_t bytes_written_2 = EncodeBodyWithBuffer(body_2,temp_view);
+
+    // Copy Partial Frame into Accumulator Buffer
+    buffer = accumulator.GetFreeSpace();
+    constexpr std::size_t bytes_copied = Codec::Constants::FrameHeaderBytes;
+    std::memcpy(buffer.data(), temp_buffer.data(), bytes_copied);
+    accumulator.SetBytesWritten(bytes_copied);
+
+    // Consume Frame 1
+    auto result_1 = accumulator.GetFrame();
+
+    // Assert Non-Error / Non null / Matches Body 1;
+    ASSERT_TRUE(result_1.has_value());
+    auto result_1_body = result_1.value();
+    ASSERT_TRUE(result_1_body.has_value());
+    ASSERT_EQ(result_1_body, body_1);
+
+    // Verify Remaining capacity
+    constexpr std::size_t expected_capacity = accumulator_capacity - Codec::Constants::FrameHeaderBytes;
+    ASSERT_EQ(accumulator.GetFreeSpace().size(), expected_capacity);
+
+    // Fill the Accumulator Buffer with remaining bytes
+    const std::size_t remaining_msg_bytes = bytes_written_2 - bytes_copied;
+    buffer = accumulator.GetFreeSpace();
+    std::memcpy(buffer.data(),
+        temp_view.subspan(bytes_copied,remaining_msg_bytes).data(),
+        remaining_msg_bytes);
+    accumulator.SetBytesWritten(remaining_msg_bytes);
+
+    // Assert Full Frame 2 decode success
+    const auto result_2 = accumulator.GetFrame();
+    ASSERT_TRUE(result_2.has_value());
+    const auto result_2_body = result_2.value();
+    ASSERT_TRUE(result_2_body.has_value());
+    ASSERT_EQ(result_2_body, body_2);
+
+    // Assert Non-Error + Null on next GetFrame
+    const auto result_3 = accumulator.GetFrame();
+    ASSERT_TRUE(result_3.has_value());
+    const auto result_3_body = result_3.value();
+    ASSERT_FALSE(result_3_body.has_value());
+    ASSERT_EQ(result_3_body, std::nullopt);
+
+    // Assert Compaction worked and back to full capacity
+    ASSERT_EQ(accumulator.GetFreeSpace().size(), accumulator_capacity);
 }
 
 // Error Tests
