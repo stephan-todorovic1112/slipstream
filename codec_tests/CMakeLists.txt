@@ -13,6 +13,7 @@ add_executable(
         msg_assertion_test.cpp
         decode_test.cpp
         accumulator_test.cpp
+        fixed_point_test.cpp
 )
 
 target_link_libraries(
