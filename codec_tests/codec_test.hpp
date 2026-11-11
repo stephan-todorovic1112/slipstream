@@ -11,8 +11,8 @@
 
 namespace CodecTestHelpers {
 
-    constexpr std::size_t BufferSize{64UZ};
-    constexpr std::byte Sentinel{0xFF};
+    inline constexpr std::size_t BufferSize{64UZ};
+    inline constexpr std::byte Sentinel{0xFF};
 
 }
 

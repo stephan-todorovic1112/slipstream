@@ -17,8 +17,8 @@ namespace Slipstream::Codec {
     };
 
     namespace Constants {
-        constexpr std::size_t FrameHeaderBytes = 4;
-        constexpr std::uint8_t VersionNumber = 1;
+        inline constexpr std::size_t FrameHeaderBytes = 4;
+        inline constexpr std::uint8_t VersionNumber = 1;
         static_assert(FrameHeaderBytes == sizeof(FrameHeader::body_len) +
                                               sizeof(FrameHeader::msg_type) +
                                               sizeof(FrameHeader::version),

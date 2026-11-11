@@ -8,7 +8,7 @@
 */
 namespace TestBodies {
 
-    constexpr Slipstream::Messages::QuoteBody SampleQuoteBody{
+    inline constexpr Slipstream::Messages::QuoteBody SampleQuoteBody{
         .symbol = {'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'},
         .ts_ns = 0xA1'B2'C3'D4'E5'2A'3B'4C,
         .bid_qty = 0xAB'BC'CD'DE,
@@ -17,7 +17,7 @@ namespace TestBodies {
         .ask_px = 0x0C'73'6A'BA'F8'AC'EE'DE,
     };
 
-    constexpr Slipstream::Messages::TradeBody SampleTradeBody{
+    inline constexpr Slipstream::Messages::TradeBody SampleTradeBody{
         .symbol = {'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'},
         .ts_ns = 0xD7'C8'B9'AA'9B'8C'7D'5E,
         .qty = 0xF1'E2'D3'C4,
@@ -26,16 +26,16 @@ namespace TestBodies {
         .trade_id = 0x37'26'15'04'73'5F'4E'3D,
     };
 
-    constexpr Slipstream::Messages::HeartbeatBody SampleHeartbeatBody{
+    inline constexpr Slipstream::Messages::HeartbeatBody SampleHeartbeatBody{
         .ts_ns = 0x9E'8D'7C'6B'5A'49'38'27,
     };
 
-    constexpr Slipstream::Messages::SessionControlBody SampleSessionControlBody{
+    inline constexpr Slipstream::Messages::SessionControlBody SampleSessionControlBody{
         .ts_ns = 0xC6'B5'A4'93'82'71'60'5F,
         .state = Slipstream::Messages::SessionState::Close,
     };
 
-    constexpr Slipstream::Messages::NewOrderBody SampleNewOrderBody{
+    inline constexpr Slipstream::Messages::NewOrderBody SampleNewOrderBody{
         .client_order_id = 0x9A'8B'7C'6D'5E'3F'3A'2B,
         .symbol = {'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X'},
         .status = Slipstream::Messages::OrderStatus::Accepted,
@@ -46,7 +46,7 @@ namespace TestBodies {
         .limit_px = 0x13'24'35'06'17'28'39'4A,
     };
 
-    constexpr Slipstream::Messages::ExecReportBody SampleExecReportBody{
+    inline constexpr Slipstream::Messages::ExecReportBody SampleExecReportBody{
         .client_order_id = 0xA7'96'85'74'63'52'41'30,
         .ts_ns = 0xEF'DE'CD'BC'AB'9A'89'78,
         .status = Slipstream::Messages::ReportStatus::Reject,

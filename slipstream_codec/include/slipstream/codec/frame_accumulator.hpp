@@ -18,10 +18,10 @@
 
 namespace Slipstream::Codec {
 
-    static constexpr std::size_t FrameHeaderBodyLenBytes = sizeof(FrameHeader::body_len);
-    static constexpr std::size_t MaxSizeMessageBody = MsgTraits<Messages::NewOrderBody>::body_len;
-    static constexpr std::size_t MinimumSpaceNeeded = Constants::FrameHeaderBytes + MaxSizeMessageBody;
-    static constexpr std::size_t DefaultCapacity = 4096;
+    inline constexpr std::size_t FrameHeaderBodyLenBytes = sizeof(FrameHeader::body_len);
+    inline constexpr std::size_t MaxSizeMessageBody = MsgTraits<Messages::NewOrderBody>::body_len;
+    inline constexpr std::size_t MinimumSpaceNeeded = Constants::FrameHeaderBytes + MaxSizeMessageBody;
+    inline constexpr std::size_t DefaultCapacity = 4096;
 
     enum class FrameReadErrorResult : std::uint8_t {
         CorruptedBody = 0,
