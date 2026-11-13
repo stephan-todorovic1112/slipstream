@@ -1,12 +1,3 @@
-include(FetchContent)
-FetchContent_Declare(
-        googletest
-        URL https://github.com/google/googletest/archive/refs/tags/v1.18.0.zip
-)
-FetchContent_MakeAvailable(googletest)
-
-include(GoogleTest)
-
 add_executable(
         codec_tests
         encode_test.cpp
