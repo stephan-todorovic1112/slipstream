@@ -1,0 +1,3 @@
+add_library(slipstream_replay INTERFACE)
+target_include_directories(slipstream_replay INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(slipstream_replay INTERFACE slipstream_codec slipstream_options)

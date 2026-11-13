@@ -18,6 +18,7 @@ target_link_options(slipstream_options INTERFACE
 enable_testing()
 
 add_subdirectory(slipstream_codec)
+add_subdirectory(slipstream_replay)
 add_subdirectory(codec_tests)
 #add_subdirectory(oe_client)
 add_subdirectory(md_client)
