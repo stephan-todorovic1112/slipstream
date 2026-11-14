@@ -40,7 +40,7 @@ namespace Slipstream::Replay {
         }
 
         // For parsing Timestamp in format [HH:mm:ss.fff]
-        constexpr std::optional<::uint64_t> ParseTimeNanoseconds(const std::string_view text) {
+        constexpr std::optional<std::uint64_t> ParseTimeNanoseconds(const std::string_view text) {
             if (!IsValidTimestamp(text)) {
                 return std::nullopt;
             }
@@ -106,7 +106,7 @@ namespace Slipstream::Replay {
         return parsed_line;
     }
 
-    [[nodiscard]] inline ParseTradeResult ParseAsTrade(const CsvLineView& csv_line, const int trade_id) noexcept {
+    [[nodiscard]] inline ParseTradeResult ParseAsTrade(const CsvLineView& csv_line, const std::int64_t trade_id) noexcept {
         Messages::TradeBody trade_body{};
 
         // Timestamp
