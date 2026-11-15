@@ -1,0 +1,22 @@
+#pragma once
+
+#include <cstdint>
+#include <chrono>
+#include <expected>
+
+namespace Slipstream::Replay {
+
+    enum class SchedulerError : std::uint8_t {
+        TimestampOutOfOrder = 0
+    };
+
+    using SchedulerResult = std::expected<std::chrono::nanoseconds ,SchedulerError>;
+
+    [[nodiscard]] inline SchedulerResult ScheduleMessage(const std::uint64_t ts_ns, const std::uint64_t t0) {
+        if (ts_ns < t0) {
+            return std::unexpected{SchedulerError::TimestampOutOfOrder};
+        }
+
+        return std::chrono::nanoseconds{ts_ns - t0};
+    }
+}

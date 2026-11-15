@@ -2,6 +2,7 @@ add_executable(
         replay_tests
         csv_line_test.cpp
         csv_parser_test.cpp
+        schedule_test.cpp
 )
 
 target_link_libraries(
