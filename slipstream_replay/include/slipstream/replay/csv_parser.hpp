@@ -58,6 +58,12 @@ namespace Slipstream::Replay {
                         header_found = true;
                         break;
                     }
+
+                    // Non-Header / Non-Comment Line Found
+                    return CsvErrorResult{
+                        .line_number = line_number,
+                        .parse_error = CsvParseError::HeaderNotFound,
+                    };
                 }
             }
 
