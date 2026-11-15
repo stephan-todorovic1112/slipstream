@@ -19,4 +19,11 @@ namespace Slipstream::Replay {
 
         return std::chrono::nanoseconds{ts_ns - t0};
     }
+
+    inline void Wait(const std::chrono::time_point<std::chrono::steady_clock> start, const std::chrono::nanoseconds offset) {
+
+        const auto target_time = start + offset;
+        while (std::chrono::steady_clock::now() < target_time) {}
+
+    }
 }

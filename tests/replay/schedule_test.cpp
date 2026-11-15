@@ -81,4 +81,13 @@ namespace {
     }
     ));
 
+    TEST(WaitSuccessTest, ElapsedTimeGreaterThanOffset) {
+
+        const auto offset = std::chrono::nanoseconds{250'000'000};
+        const auto timestamp = std::chrono::steady_clock::now();
+        Slipstream::Replay::Wait(timestamp, offset);
+
+        ASSERT_GE(std::chrono::steady_clock::now(), timestamp + offset);
+    }
+
 }
