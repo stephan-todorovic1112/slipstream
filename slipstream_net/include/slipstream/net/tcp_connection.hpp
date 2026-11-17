@@ -33,10 +33,7 @@ namespace Slipstream::Net {
     class TcpConnection {
     private:
         int sock_fd_;
-        TcpConnection() = delete;
         explicit TcpConnection(const int sockfd) : sock_fd_(sockfd) {}
-        TcpConnection(const TcpConnection&) = delete;
-        TcpConnection& operator=(const TcpConnection&) = delete;
 
         void TryStealFrom(TcpConnection&& other) noexcept {
             if (this == &other) {
@@ -50,18 +47,23 @@ namespace Slipstream::Net {
             sock_fd_ = std::exchange(other.sock_fd_, - 1);
         }
     public:
+        TcpConnection() = delete;
 
-        ~TcpConnection() {
-            if (sock_fd_ != -1) {
-                close(sock_fd_);
-            }
-        }
+        TcpConnection(const TcpConnection&) = delete;
+        TcpConnection& operator=(const TcpConnection&) = delete;
+
         TcpConnection(TcpConnection&& other) noexcept : sock_fd_{std::exchange(other.sock_fd_, - 1)} {}
 
         TcpConnection& operator=(TcpConnection&& other) noexcept {
             TryStealFrom(std::move(other));
             return *this;
         };
+
+        ~TcpConnection() {
+            if (sock_fd_ != -1) {
+                close(sock_fd_);
+            }
+        }
 
         static std::expected<TcpConnection, TcpErrorResult> Connect(const char* host, const std::uint16_t port) {
             const int sockfd = socket(AF_INET, SOCK_STREAM, 0);

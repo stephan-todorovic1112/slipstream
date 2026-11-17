@@ -27,7 +27,7 @@ TEST(TcpConnectionTest, GarbageAddressFails) {
 TEST(TcpConnectionTest, NoListenerConnectionRefused) {
     using namespace Slipstream::Net;
 
-    auto result = TcpConnection::Connect("127.0.0.1", 32865);
+    auto result = TcpConnection::Connect("127.0.0.1", 21865);
 
     ASSERT_FALSE(result.has_value());
 
