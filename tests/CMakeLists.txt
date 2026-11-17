@@ -9,3 +9,4 @@ include(GoogleTest)
 
 add_subdirectory(codec)
 add_subdirectory(replay)
+add_subdirectory(net)
