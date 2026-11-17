@@ -1,0 +1,3 @@
+add_library(slipstream_net INTERFACE)
+target_include_directories(slipstream_net INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(slipstream_net INTERFACE slipstream_options)
