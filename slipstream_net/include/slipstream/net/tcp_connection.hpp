@@ -12,9 +12,12 @@
 #include <unistd.h>
 
 #include <cstring>
+#include <cstddef>
 #include <cstdint>
 #include <cerrno>
 #include <expected>
+#include <optional>
+#include <span>
 #include <utility>
 
 namespace Slipstream::Net {
@@ -23,6 +26,7 @@ namespace Slipstream::Net {
         Socket = 0,
         Address = 1,
         Connect = 2,
+        Send = 3,
     };
 
     struct TcpErrorResult {
@@ -45,6 +49,12 @@ namespace Slipstream::Net {
             }
 
             sock_fd_ = std::exchange(other.sock_fd_, - 1);
+        }
+
+        static int Flags() noexcept {
+            int flags{0};
+            flags |= MSG_NOSIGNAL;
+            return flags;
         }
     public:
         TcpConnection() = delete;
@@ -89,6 +99,35 @@ namespace Slipstream::Net {
             }
 
             return TcpConnection{sockfd};
+
+        }
+
+        [[nodiscard]] std::optional<TcpErrorResult> Send(const std::span<const std::byte> data) const {
+
+            std::size_t total_bytes_sent{0};
+            std::size_t bytes_remaining{data.size()};
+            const int flags = Flags();
+
+            while (total_bytes_sent < data.size()) {
+                const ssize_t n = send(sock_fd_, data.data() + total_bytes_sent, bytes_remaining, flags);
+                if (n == -1) {
+                    const int error_number = errno;
+
+                    // EINTR indicates a signal interrupted the call BEFORE transmission
+                    // so we need to retransmit the bytes (nothing was sent)
+                    if (error_number == EINTR) {
+                        continue;
+                    }
+
+                    // Any other error_number should be a critical failure
+                    return TcpErrorResult {.step = TcpConnectionStep::Send, .error_number = error_number};
+                }
+                const auto bytes_sent = static_cast<std::size_t>(n);
+                total_bytes_sent += bytes_sent;
+                bytes_remaining -= bytes_sent;
+            }
+
+            return std::nullopt;
 
         }
     };
