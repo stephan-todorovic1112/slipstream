@@ -109,8 +109,8 @@ namespace Slipstream::Net {
             const int flags = Flags();
 
             while (total_bytes_sent < data.size()) {
-                const ssize_t n = send(sock_fd_, data.data() + total_bytes_sent, bytes_remaining, flags);
-                if (n == -1) {
+                const ssize_t n_bytes = send(sock_fd_, data.data() + total_bytes_sent, bytes_remaining, flags);
+                if (n_bytes == -1) {
                     const int error_number = errno;
 
                     // EINTR indicates a signal interrupted the call BEFORE transmission
@@ -122,7 +122,7 @@ namespace Slipstream::Net {
                     // Any other error_number should be a critical failure
                     return TcpErrorResult {.step = TcpConnectionStep::Send, .error_number = error_number};
                 }
-                const auto bytes_sent = static_cast<std::size_t>(n);
+                const auto bytes_sent = static_cast<std::size_t>(n_bytes);
                 total_bytes_sent += bytes_sent;
                 bytes_remaining -= bytes_sent;
             }
