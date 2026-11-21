@@ -114,7 +114,7 @@ namespace Slipstream::Replay {
             }
 
             // Return Error if any
-            if (auto result = detail::TryEncodeAndSend(*msg_body, sender, start_time, timestamp_ns_0.value()); !result.has_value()) {
+            if (auto result = detail::TryEncodeWaitAndSend(*msg_body, sender, start_time, timestamp_ns_0.value()); !result.has_value()) {
                 return std::unexpected{result.error()};
             }
         }
