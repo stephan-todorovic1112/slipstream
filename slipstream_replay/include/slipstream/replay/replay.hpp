@@ -1,0 +1,122 @@
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <span>
+#include <utility>
+#include <variant>
+
+#include "slipstream/codec/encoder.hpp"
+#include "slipstream/replay/csv_parse_error.hpp"
+#include "slipstream/replay/csv_parser.hpp"
+#include "slipstream/replay/schedule.hpp"
+
+namespace Slipstream::Replay {
+
+    template <typename TBody>
+    concept SendableBody = std::same_as<TBody, Messages::QuoteBody> || std::same_as<TBody, Messages::TradeBody>;
+
+    // std::convertible_to<bool> requires implicit and explict conversion to bool
+    // but std::optional's conversion is explicit so we must use std::constructible_from
+    template <typename TSender>
+    concept Sendable = requires(TSender sender, const std::span<const std::byte> data) {
+        requires std::constructible_from<bool, decltype(sender.Send(data))>;
+    };
+
+    template <typename TSender>
+    requires Sendable<TSender>
+    using ReplayResult = std::expected<void, std::variant<CsvErrorResult, SchedulerError,
+    decltype(std::declval<const TSender&>().Send(std::declval<std::span<const std::byte>>()))>>;
+
+    namespace detail {
+        inline std::uint64_t ExtractTimestamp(const std::variant<Messages::QuoteBody, Messages::TradeBody>& msg_body) {
+            return std::visit([](const auto& alternative) { return alternative.ts_ns; }, msg_body);
+        }
+
+        template <typename TBody, typename TSender>
+        requires SendableBody<TBody> && Sendable<TSender>
+        ReplayResult<TSender> TryEncodeWaitAndSend(const TBody& msg_body,
+            const TSender& sender,
+            const std::chrono::time_point<std::chrono::steady_clock> start_time,
+            const std::uint64_t ts_ns_0
+            )
+        {
+
+            // Step 1: Encode
+            constexpr std::size_t BUFFER_SIZE = Codec::Constants::FrameHeaderBytes + Codec::MsgTraits<TBody>::body_len;
+            std::array<std::byte, BUFFER_SIZE> encode_buffer{};
+            std::span encode_buffer_view{encode_buffer};
+            const std::size_t bytes_written = Codec::Encode(msg_body, encode_buffer_view);
+
+            // Step 2: Schedule
+            const auto schedule_result = ScheduleMessage(msg_body.ts_ns, ts_ns_0);
+            if (!schedule_result.has_value()) {
+                return std::unexpected{schedule_result.error()};
+            }
+
+            // Step 3: Wait
+            Wait(start_time, schedule_result.value());
+
+            // Step 4: Sender
+            if (auto send_result = sender.Send(encode_buffer_view.first(bytes_written)); send_result) {
+                return std::unexpected{send_result};
+            }
+
+            return {};
+
+        }
+
+    }  // namespace detail
+
+
+
+    template <typename TBody, typename TSender>
+        requires SendableBody<TBody> && Sendable<TSender>
+    ReplayResult<TSender> Replay(CSVParser& parser,
+        const TSender& sender,
+        const std::chrono::time_point<std::chrono::steady_clock> start_time
+        )
+    {
+        std::optional<std::uint64_t> timestamp_ns_0;
+
+        while (true) {
+            auto parsed_result = parser.ParseLine();
+
+            // Parse Error
+            if (!parsed_result.has_value()) {
+                return std::unexpected{parsed_result.error()};
+            }
+
+            // End of File
+            auto parsed_value = parsed_result.value();
+            if (!parsed_value.has_value()) {
+                return {};
+            }
+
+            // Variant
+            const auto parsed_body = parsed_value.value();
+
+            // Initialize on first loop
+            if (!timestamp_ns_0.has_value()) {
+                timestamp_ns_0 = detail::ExtractTimestamp(parsed_body);
+            }
+
+            auto msg_body = std::get_if<TBody>(&parsed_body);
+
+            // Skip over incorrect body type
+            if (!msg_body) {
+                continue;
+            }
+
+            // Return Error if any
+            if (auto result = detail::TryEncodeAndSend(*msg_body, sender, start_time, timestamp_ns_0.value()); !result.has_value()) {
+                return std::unexpected{result.error()};
+            }
+        }
+    }
+}  // namespace Slipstream::Replay
