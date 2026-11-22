@@ -5,20 +5,10 @@
 
 #include "slipstream/codec/encoder.hpp"
 #include "slipstream/messages/gcmd.hpp"
+#include "to_bytes.hpp"
 #include "test_bodies.hpp"
 #include "codec_test.hpp"
 
-namespace EncodeTestHelpers {
-
-    template <typename... Args>
-    consteval std::array<std::byte, sizeof...(Args)> ToBytes(Args... args) {
-        if (((args > 0xFF || args < 0x00) || ...)) {
-            throw std::out_of_range("Bytes must be in range 0x00 to 0xFF");
-        }
-        return {static_cast<std::byte>(args)...};
-    }
-
-}  // namespace EncodeTestHelpers
 
 // GCMD Message Tests
 
@@ -33,7 +23,7 @@ TEST_F(CodecTest, SerializesQuoteBody) {
 
     // Little Endian Expected Bytes
     constexpr std::array<std::byte, bytesExpected> expectedBuffer =
-        EncodeTestHelpers::ToBytes(0x2C, 0x00,  // body_len
+        TestHelpers::ToBytes(0x2C, 0x00,  // body_len
                              0x01,        // msg_type (QUOTE)
                              0x01,        // version
                              'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L',  // symbol
@@ -57,7 +47,7 @@ TEST_F(CodecTest, SerializesTradeBody) {
     ASSERT_EQ(bytesWritten, bytesExpected);
 
     constexpr std::array<std::byte, bytesExpected> expectedBuffer =
-        EncodeTestHelpers::ToBytes(0x29, 0x00,  // body_len
+        TestHelpers::ToBytes(0x29, 0x00,  // body_len
                              0x02,        // msg_type (TRADE)
                              0x01,        // version
                              'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l',  // symbol
@@ -82,7 +72,7 @@ TEST_F(CodecTest, SerializesHeartbeatBody) {
     ASSERT_EQ(bytesWritten, bytesExpected);
 
     constexpr std::array<std::byte, bytesExpected> expectedBuffer =
-        EncodeTestHelpers::ToBytes(0x08, 0x00,                                     // body_len
+        TestHelpers::ToBytes(0x08, 0x00,                                     // body_len
                              0x03,                                           // msg_type (HEARTBEAT)
                              0x01,                                           // version
                              0x27, 0x38, 0x49, 0x5A, 0x6B, 0x7C, 0x8D, 0x9E  // ts_ns
@@ -102,7 +92,7 @@ TEST_F(CodecTest, SerializesSessionControlBody) {
     ASSERT_EQ(bytesWritten, bytesExpected);
 
     constexpr std::array<std::byte, bytesExpected> expectedBuffer =
-        EncodeTestHelpers::ToBytes(0x09, 0x00,  // body_len
+        TestHelpers::ToBytes(0x09, 0x00,  // body_len
                              0x04,        // msg_type (SESSION_CONTROL)
                              0x01,        // version
                              0x5F, 0x60, 0x71, 0x82, 0x93, 0xA4, 0xB5, 0xC6,  // ts_ns
@@ -125,7 +115,7 @@ TEST_F(CodecTest, SerializesNewOrderBody) {
     ASSERT_EQ(bytesWritten, bytesExpected);
 
     constexpr std::array<std::byte, bytesExpected> expectedBuffer =
-        EncodeTestHelpers::ToBytes(0x32, 0x00,  // body_len
+        TestHelpers::ToBytes(0x32, 0x00,  // body_len
                              0x0A,        // msg_type (NEW_ORDER)
                              0x01,        // version
                              0x2B, 0x3A, 0x3F, 0x5E, 0x6D, 0x7C, 0x8B, 0x9A,  // client_order_id
@@ -152,7 +142,7 @@ TEST_F(CodecTest, SerializesExecReportBody) {
     ASSERT_EQ(bytesWritten, bytesExpected);
 
     constexpr std::array<std::byte, bytesExpected> expectedBuffer =
-        EncodeTestHelpers::ToBytes(0x1E, 0x00,  // body_len
+        TestHelpers::ToBytes(0x1E, 0x00,  // body_len
                              0x0B,        // msg_type (EXEC_REPORT)
                              0x01,        // version
                              0x30, 0x41, 0x52, 0x63, 0x74, 0x85, 0x96, 0xA7,  // client_order_id

@@ -10,10 +10,11 @@ add_executable(
 target_link_libraries(
         codec_tests
         PRIVATE
+        test_helpers
         GTest::gtest_main
         GTest::gmock
         slipstream_codec
         slipstream_options
 )
 
-gtest_discover_tests(codec_tests)
+gtest_discover_tests(codec_tests NO_PRETTY_VALUES)
