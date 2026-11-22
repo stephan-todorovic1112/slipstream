@@ -45,6 +45,8 @@ namespace Slipstream::Replay {
     struct CsvErrorResult {
         int line_number;
         CsvParseError parse_error;
+
+        bool operator==(const CsvErrorResult&) const = default;
     };
 
     using CSVParseResult =
