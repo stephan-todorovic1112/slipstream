@@ -2,13 +2,30 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <expected>
+#include <print>
+#include <string_view>
+#include <utility>
 
 namespace Slipstream::Replay {
 
     enum class SchedulerError : std::uint8_t {
         TimestampOutOfOrder = 0,
     };
+
+    [[nodiscard]] constexpr std::string_view describe(const SchedulerError schedule_error) noexcept {
+        using enum SchedulerError;
+        switch (schedule_error) {
+            case TimestampOutOfOrder: return "timestamp earlier than first event";
+        }
+        return "unknown error";
+    }
+
+    inline void print_error(const SchedulerError schedule_error) {
+        const auto code = std::to_underlying(schedule_error);
+        std::println(stderr, "Scheduler Error: {} (code {})", describe(schedule_error),code);
+    }
 
     using SchedulerResult = std::expected<std::chrono::nanoseconds, SchedulerError>;
 

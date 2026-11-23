@@ -1,12 +1,8 @@
 #pragma once
 
 #include <arpa/inet.h>
-#include <errno.h>
 #include <netdb.h>
 #include <netinet/in.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -14,9 +10,11 @@
 #include <cstring>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cerrno>
 #include <expected>
 #include <optional>
+#include <print>
 #include <span>
 #include <utility>
 
@@ -29,10 +27,31 @@ namespace Slipstream::Net {
         Send = 3,
     };
 
+    [[nodiscard]] constexpr std::string_view describe(const TcpConnectionStep tcp_connection_step) noexcept {
+        using enum TcpConnectionStep;
+        switch (tcp_connection_step) {
+            case Socket:  return "failed to create socket";
+            case Address: return "invalid host address";
+            case Connect: return "failed to connect to server";
+            case Send:    return "failed to send data";
+        }
+        return "unknown connection step";
+    }
+
     struct TcpErrorResult {
         TcpConnectionStep step;
         int error_number;
     };
+
+    inline void print_error(const TcpErrorResult& tcp_error) {
+        const auto code = std::to_underlying(tcp_error.step);
+        if (tcp_error.error_number != 0) {
+            std::println(stderr, "TCP error: {}: {} (code {})",
+                describe(tcp_error.step), std::system_category().message(tcp_error.error_number), code);
+        } else {
+            std::println(stderr, "TCP error: {} (code {})", describe(tcp_error.step), code);
+        }
+    }
 
     class TcpConnection {
     private:

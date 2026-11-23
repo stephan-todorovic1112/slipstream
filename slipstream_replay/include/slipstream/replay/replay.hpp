@@ -8,6 +8,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -30,8 +31,35 @@ namespace Slipstream::Replay {
 
     template <typename TSender>
     requires Sendable<TSender>
-    using ReplayResult = std::expected<void, std::variant<CsvErrorResult, SchedulerError,
-    decltype(std::declval<const TSender&>().Send(std::declval<std::span<const std::byte>>()))>>;
+    using ReplayError = std::variant<CsvErrorResult, SchedulerError,
+    decltype(std::declval<const TSender&>().Send(std::declval<std::span<const std::byte>>()))>;
+
+    template <typename TSender>
+    requires Sendable<TSender>
+    using ReplayResult = std::expected<void, ReplayError<TSender>>;
+
+    // Create an Optional Concept for Printing
+    template <typename T>
+    struct is_optional : std::false_type {};
+
+    template <typename T>
+    struct is_optional<std::optional<T>> : std::true_type {};
+
+    template <typename T>
+    concept Optional = is_optional<std::remove_cvref_t<T>>::value;
+
+    template <typename TSender>
+    requires Sendable<TSender>
+    void print_replay_error(const ReplayError<TSender>& replay_error) {
+        std::visit([]<typename TError>(const TError& alternative) {
+            if constexpr (Optional<TError>) {
+                print_error(alternative.value());
+            } else {
+                print_error(alternative);
+            }
+
+        },replay_error);
+    }
 
     namespace detail {
         inline std::uint64_t ExtractTimestamp(const std::variant<Messages::QuoteBody, Messages::TradeBody>& msg_body) {
