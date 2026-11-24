@@ -7,6 +7,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <cassert>
 #include <cstring>
 #include <cstddef>
 #include <cstdint>
@@ -25,7 +26,8 @@ namespace Slipstream::Net {
         Address = 1,
         Connect = 2,
         Send = 3,
-        Shutdown = 4,
+        Receive = 4,
+        Shutdown = 5,
     };
 
     [[nodiscard]] constexpr std::string_view describe(const TcpConnectionStep tcp_connection_step) noexcept {
@@ -35,6 +37,7 @@ namespace Slipstream::Net {
             case Address:  return "invalid host address";
             case Connect:  return "failed to connect to server";
             case Send:     return "failed to send data";
+            case Receive:  return "failed to receive data";
             case Shutdown: return "failed to shutdown";
         }
         return "unknown connection step";
@@ -149,6 +152,26 @@ namespace Slipstream::Net {
             }
 
             return std::nullopt;
+
+        }
+
+        [[nodiscard]] std::expected<std::size_t, TcpErrorResult> Receive(std::span<std::byte> buffer) const {
+            // Empty buffer requests 0 bytes from recv() which returns 0
+            // indistinguishable from closed connection
+            assert(!buffer.empty());
+
+            // Need to retry if a signal interrupted the recv() call (i.e. errno = EINTR)
+            while (true) {
+                const ssize_t bytes_received = recv(sock_fd_, buffer.data(), buffer.size(), 0);
+                if (bytes_received == -1) {
+                    const int error_number = errno;
+                    if (error_number == EINTR) {
+                        continue;
+                    }
+                    return std::unexpected{TcpErrorResult {.step = TcpConnectionStep::Receive, .error_number = error_number}};
+                }
+                return static_cast<std::size_t>(bytes_received);
+            }
 
         }
 

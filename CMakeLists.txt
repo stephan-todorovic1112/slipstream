@@ -31,7 +31,7 @@ add_subdirectory(slipstream_codec)
 add_subdirectory(slipstream_replay)
 add_subdirectory(slipstream_net)
 add_subdirectory(tests)
-#add_subdirectory(oe_client)
+add_subdirectory(oe_client)
 add_subdirectory(md_client)
 #add_subdirectory(slipstream)
 

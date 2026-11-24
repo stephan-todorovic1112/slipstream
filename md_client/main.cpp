@@ -1,5 +1,6 @@
 #include <CLI/CLI.hpp>
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 
@@ -7,7 +8,7 @@
 
 int main(int argc, char* argv[]) {
 
-    CLI::App app{"MD Client Application"};
+    CLI::App app{"Market Data Client Application"};
 
     std::string host;
     std::uint16_t port{};
