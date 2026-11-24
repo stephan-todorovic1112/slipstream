@@ -6,14 +6,19 @@
 #include <expected>
 #include <filesystem>
 #include <string>
+#include <variant>
 
+#include "slipstream/codec/frame_accumulator.hpp"
 #include "slipstream/messages/gcmd.hpp"
+#include "slipstream/messages/gcoe.hpp"
 #include "slipstream/net/tcp_connection.hpp"
 #include "slipstream/replay/csv_parser.hpp"
 #include "slipstream/replay/csv_parse_error.hpp"
 #include "slipstream/replay/replay.hpp"
 
 namespace OEClient {
+
+    inline void HandleNewOrder([[maybe_unused]]const Slipstream::Messages::NewOrderBody& new_order) {}
 
     [[nodiscard]] inline std::expected<Slipstream::Replay::CSVParser, int> InitializeParser(const std::filesystem::path& csv_path) {
         using namespace Slipstream::Replay;
@@ -60,6 +65,53 @@ namespace OEClient {
             }
 
         return EXIT_SUCCESS;
+    }
+
+    inline int RunReceiver(const Slipstream::Net::TcpConnection& tcp_connection) {
+        using namespace Slipstream::Messages;
+        using namespace Slipstream::Codec;
+        FrameAccumulator accumulator{};
+
+        while (true) {
+            auto receive_result = tcp_connection.Receive(accumulator.GetFreeSpace());
+            if (!receive_result.has_value()) {
+                print_error(receive_result.error());
+                return EXIT_FAILURE;
+            }
+
+            const std::size_t bytes_written = receive_result.value();
+            if (bytes_written == 0) {
+                return EXIT_SUCCESS;
+            }
+
+            accumulator.SetBytesWritten(bytes_written);
+
+            // Extract frames from the accumulator until we get std::nullopt
+            while (true) {
+                auto get_frame_result = accumulator.GetFrame();
+                if (!get_frame_result.has_value()) {
+                    auto error = get_frame_result.error();
+                    print_error(error);
+                    if (error.frame_read_error == FrameReadError::CorruptedBody) {
+                        continue;
+                    }
+                    return EXIT_FAILURE;
+                }
+
+                auto& frame = get_frame_result.value();
+                if (!frame.has_value()) {
+                    break;
+                }
+
+                const auto* message = std::get_if<NewOrderBody>(&frame.value());
+                if (message == nullptr) {
+                    continue;
+                }
+
+                HandleNewOrder(*message);
+            }
+
+        }
     }
 
 }

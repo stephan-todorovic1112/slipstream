@@ -3,12 +3,16 @@
 
 #include <array>
 #include <cassert>
+#include <cstdio>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <expected>
 #include <optional>
+#include <print>
 #include <span>
+#include <string_view>
+#include <utility>
 
 #include "slipstream/codec/decode_error.hpp"
 #include "slipstream/codec/decoder.hpp"
@@ -23,17 +27,34 @@ namespace Slipstream::Codec {
     inline constexpr std::size_t MinimumSpaceNeeded = Constants::FrameHeaderBytes + MaxSizeMessageBody;
     inline constexpr std::size_t DefaultCapacity = 4096;
 
-    enum class FrameReadErrorResult : std::uint8_t {
+    enum class FrameReadError : std::uint8_t {
         CorruptedBody = 0,
         CloseConnection = 1,
     };
 
-    struct FrameReadError {
-        FrameReadErrorResult result;
+    struct FrameReadErrorResult {
+        FrameReadError frame_read_error;
         std::optional<DecodeError> underlying_error;
     };
 
-    using AccumulatorReadResult = std::expected<std::optional<Messages::Body>, FrameReadError>;
+    [[nodiscard]] constexpr std::string_view describe(const FrameReadError frame_read_error) noexcept {
+        using enum FrameReadError;
+        switch (frame_read_error) {
+            case CorruptedBody:     return "corrupted body";
+            case CloseConnection:   return "close connection";
+        }
+        return "unknown error";
+    }
+
+    inline void print_error(const FrameReadErrorResult& error_result) {
+        const auto code = std::to_underlying(error_result.frame_read_error);
+        std::println(stderr, "Frame Read Error: {} (code {})", describe(error_result.frame_read_error),code);
+        if (error_result.underlying_error.has_value()) {
+            print_error(error_result.underlying_error.value());
+        }
+    }
+
+    using AccumulatorReadResult = std::expected<std::optional<Messages::Body>, FrameReadErrorResult>;
 
     template <std::size_t Capacity>
     concept ValidCapacity = (Capacity >= MinimumSpaceNeeded);
@@ -74,11 +95,11 @@ namespace Slipstream::Codec {
             return static_cast<std::size_t>(write-read);
         }
 
-        [[nodiscard]] static FrameReadError GetFrameError(const DecodeError& decode_error) noexcept {
-            FrameReadError frame_read_error;
+        [[nodiscard]] static FrameReadErrorResult GetFrameError(const DecodeError& decode_error) noexcept {
+            FrameReadErrorResult frame_read_error;
             switch (decode_error) {
                 case DecodeError::EnumByteOutOfRange:
-                    frame_read_error.result = FrameReadErrorResult::CorruptedBody;
+                    frame_read_error.frame_read_error = FrameReadError::CorruptedBody;
                     break;
                 case DecodeError::TypeLenMismatch:
                     [[fallthrough]];
@@ -87,7 +108,7 @@ namespace Slipstream::Codec {
                 case DecodeError::MalformedMsgType:
                     [[fallthrough]];
                 default:
-                    frame_read_error.result = FrameReadErrorResult::CloseConnection;
+                    frame_read_error.frame_read_error = FrameReadError::CloseConnection;
                     break;
             }
             frame_read_error.underlying_error = decode_error;
@@ -127,9 +148,9 @@ namespace Slipstream::Codec {
             const std::size_t body_len = PeekBodyLength();
 
             if (body_len > MaxSizeMessageBody) {
-                return std::unexpected<FrameReadError>{
+                return std::unexpected<FrameReadErrorResult>{
                     {
-                        .result = FrameReadErrorResult::CloseConnection,
+                        .frame_read_error = FrameReadError::CloseConnection,
                         .underlying_error = std::nullopt,
                     }};
             }

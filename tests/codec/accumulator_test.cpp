@@ -183,7 +183,7 @@ TEST_F(AccumulatorBodiesTest, DropCorruptedContinueValidSuccess) {
     ASSERT_FALSE(result_1.has_value());
 
     const auto [frame_read_error, underlying_error] = result_1.error();
-    ASSERT_EQ(frame_read_error, Codec::FrameReadErrorResult::CorruptedBody);
+    ASSERT_EQ(frame_read_error, Codec::FrameReadError::CorruptedBody);
     ASSERT_EQ(underlying_error, Codec::DecodeError::EnumByteOutOfRange);
 
     // Second Body should be valid (no error) and match body_2 (not null)
@@ -301,7 +301,7 @@ TEST_F(AccumulatorBodiesTest, CorruptedBodyLengthFails) {
     ASSERT_FALSE(result.has_value());
 
     const auto [frame_read_result, underlying_error] = result.error();
-    ASSERT_EQ(frame_read_result, Codec::FrameReadErrorResult::CloseConnection);
+    ASSERT_EQ(frame_read_result, Codec::FrameReadError::CloseConnection);
     ASSERT_EQ(underlying_error, std::nullopt);
 
 }
@@ -326,7 +326,7 @@ TEST_F(AccumulatorBodiesTest, CorruptedVersionNumberFails) {
 
     const auto [frame_read_error, underlying_error] = result.error();
 
-    ASSERT_EQ(frame_read_error, Codec::FrameReadErrorResult::CloseConnection);
+    ASSERT_EQ(frame_read_error, Codec::FrameReadError::CloseConnection);
     ASSERT_EQ(underlying_error, Codec::DecodeError::InvalidVersionNumber);
 
 }
@@ -351,7 +351,7 @@ TEST_F(AccumulatorBodiesTest, CorruptedMsgTypeFails) {
 
     const auto [frame_read_error, underlying_error] = result.error();
 
-    ASSERT_EQ(frame_read_error, Codec::FrameReadErrorResult::CloseConnection);
+    ASSERT_EQ(frame_read_error, Codec::FrameReadError::CloseConnection);
     ASSERT_EQ(underlying_error, Codec::DecodeError::MalformedMsgType);
 
 }
@@ -377,7 +377,7 @@ TEST_F(AccumulatorBodiesTest, BodyLenMsgTypeMismatchFails) {
 
     const auto [frame_read_error, underlying_error] = result.error();
 
-    ASSERT_EQ(frame_read_error, Codec::FrameReadErrorResult::CloseConnection);
+    ASSERT_EQ(frame_read_error, Codec::FrameReadError::CloseConnection);
     ASSERT_EQ(underlying_error, Codec::DecodeError::TypeLenMismatch);
 
 }
@@ -386,7 +386,7 @@ struct FrameAccumulatorRejectData {
     Slipstream::Messages::Body body;
     std::size_t offset;
     std::byte bad_byte;
-    Slipstream::Codec::FrameReadError expected_result;
+    Slipstream::Codec::FrameReadErrorResult expected_result;
 };
 
 using AccumulatorEnumFailureTest = AccumulatorTest<FrameAccumulatorRejectData>;
@@ -407,12 +407,12 @@ TEST_P(AccumulatorEnumFailureTest, CorruptedEnumByteFailsCleanSucceeds) {
     ASSERT_FALSE(result.has_value());
 
     const auto [frame_read_error, underlying_error] = result.error();
-    ASSERT_EQ(frame_read_error, expected_result.result);
+    ASSERT_EQ(frame_read_error, expected_result.frame_read_error);
     ASSERT_EQ(underlying_error, expected_result.underlying_error);
 }
 
-constexpr Slipstream::Codec::FrameReadError ExpectedAccumulatorCorruptedEnumResult {
-    .result = Slipstream::Codec::FrameReadErrorResult::CorruptedBody,
+constexpr Slipstream::Codec::FrameReadErrorResult ExpectedAccumulatorCorruptedEnumResult {
+    .frame_read_error = Slipstream::Codec::FrameReadError::CorruptedBody,
     .underlying_error = Slipstream::Codec::DecodeError::EnumByteOutOfRange,
 };
 
