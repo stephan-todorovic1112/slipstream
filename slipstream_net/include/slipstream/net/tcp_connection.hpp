@@ -25,15 +25,17 @@ namespace Slipstream::Net {
         Address = 1,
         Connect = 2,
         Send = 3,
+        Shutdown = 4,
     };
 
     [[nodiscard]] constexpr std::string_view describe(const TcpConnectionStep tcp_connection_step) noexcept {
         using enum TcpConnectionStep;
         switch (tcp_connection_step) {
-            case Socket:  return "failed to create socket";
-            case Address: return "invalid host address";
-            case Connect: return "failed to connect to server";
-            case Send:    return "failed to send data";
+            case Socket:   return "failed to create socket";
+            case Address:  return "invalid host address";
+            case Connect:  return "failed to connect to server";
+            case Send:     return "failed to send data";
+            case Shutdown: return "failed to shutdown";
         }
         return "unknown connection step";
     }
@@ -148,6 +150,16 @@ namespace Slipstream::Net {
 
             return std::nullopt;
 
+        }
+
+        // OE Client will use two threads to send / receive on the same socket, if sending thread encounters
+        // an error, it will shutdown the socket
+        [[nodiscard]] std::optional<TcpErrorResult> Shutdown() const noexcept {
+            if (const int shutdown_result = shutdown(sock_fd_, SHUT_RDWR); shutdown_result != 0) {
+                const int error_number = errno;
+                return TcpErrorResult{.step = TcpConnectionStep::Shutdown, .error_number = error_number};
+            }
+            return std::nullopt;
         }
     };
 }
