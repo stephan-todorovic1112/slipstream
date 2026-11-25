@@ -41,9 +41,13 @@ int main(int argc, char* argv[]) {
 
     std::jthread sender{std::move(sender_task), std::cref(tcp_connection), std::ref(csv_parser) };
 
-    // Put Receiver thread here
-    sender.join();
-    std::cout << sender_result.get() << "\n";
+    // Receiver Thread
+    std::packaged_task receiver_task(OEClient::RunReceiver);
+    std::future<int> receiver_result = receiver_task.get_future();
 
-    return 0;
+    std::jthread receiver{std::move(receiver_task), std::cref(tcp_connection)};
+
+    const int OE_CLIENT_RESULT = (sender_result.get() | receiver_result.get());
+
+    return OE_CLIENT_RESULT;
 }

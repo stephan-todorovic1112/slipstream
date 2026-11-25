@@ -24,6 +24,12 @@ namespace OEClient {
         std::println("New Order for trade: {} was {}",new_order.trade_id, std::to_underlying(new_order.status));
     }
 
+    inline void TryShutdownConnection(const Slipstream::Net::TcpConnection& tcp_connection) {
+        if (const auto shutdown_result = tcp_connection.Shutdown(); shutdown_result.has_value()) {
+            print_error(shutdown_result.value());
+        }
+    }
+
     [[nodiscard]] inline std::expected<Slipstream::Replay::CSVParser, int> InitializeParser(const std::filesystem::path& csv_path) {
         using namespace Slipstream::Replay;
 
@@ -62,9 +68,7 @@ namespace OEClient {
                 print_replay_error<TcpConnection>(replay_error);
 
                 // Shutdown the socket if error is encountered during replay
-                if (const auto shutdown_result = tcp_connection.Shutdown(); shutdown_result.has_value()) {
-                    print_error(shutdown_result.value());
-                }
+                TryShutdownConnection(tcp_connection);
                 return EXIT_FAILURE;
             }
 
@@ -80,6 +84,7 @@ namespace OEClient {
             auto receive_result = tcp_connection.Receive(accumulator.GetFreeSpace());
             if (!receive_result.has_value()) {
                 print_error(receive_result.error());
+                TryShutdownConnection(tcp_connection);
                 return EXIT_FAILURE;
             }
 
@@ -99,6 +104,7 @@ namespace OEClient {
                     if (error.frame_read_error == FrameReadError::CorruptedBody) {
                         continue;
                     }
+                    TryShutdownConnection(tcp_connection);
                     return EXIT_FAILURE;
                 }
 
