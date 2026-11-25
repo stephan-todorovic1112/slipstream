@@ -5,7 +5,9 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <print>
 #include <string>
+#include <utility>
 #include <variant>
 
 #include "slipstream/codec/frame_accumulator.hpp"
@@ -18,7 +20,9 @@
 
 namespace OEClient {
 
-    inline void HandleNewOrder([[maybe_unused]]const Slipstream::Messages::NewOrderBody& new_order) {}
+    inline void HandleNewOrder([[maybe_unused]]const Slipstream::Messages::NewOrderBody& new_order) {
+        std::println("New Order for trade: {} was {}",new_order.trade_id, std::to_underlying(new_order.status));
+    }
 
     [[nodiscard]] inline std::expected<Slipstream::Replay::CSVParser, int> InitializeParser(const std::filesystem::path& csv_path) {
         using namespace Slipstream::Replay;
