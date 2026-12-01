@@ -33,6 +33,6 @@ add_subdirectory(slipstream_net)
 add_subdirectory(tests)
 add_subdirectory(oe_client)
 add_subdirectory(md_client)
-#add_subdirectory(slipstream)
+add_subdirectory(slipstream)
 
 

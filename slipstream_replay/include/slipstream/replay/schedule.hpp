@@ -6,6 +6,7 @@
 #include <expected>
 #include <print>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 namespace Slipstream::Replay {
@@ -40,7 +41,6 @@ namespace Slipstream::Replay {
     inline void Wait(const std::chrono::time_point<std::chrono::steady_clock> start,
                      const std::chrono::nanoseconds offset) {
         const auto target_time = start + offset;
-        while (std::chrono::steady_clock::now() < target_time) {
-        }
+        std::this_thread::sleep_until(target_time);
     }
 }  // namespace Slipstream::Replay

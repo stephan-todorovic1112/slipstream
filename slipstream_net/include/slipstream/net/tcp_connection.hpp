@@ -8,55 +8,17 @@
 #include <unistd.h>
 
 #include <cassert>
-#include <cstring>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cerrno>
 #include <expected>
 #include <optional>
-#include <print>
 #include <span>
 #include <utility>
 
+#include "slipstream/net/tcp_error_result.hpp"
+
 namespace Slipstream::Net {
-
-    enum class TcpConnectionStep : std::uint8_t {
-        Socket = 0,
-        Address = 1,
-        Connect = 2,
-        Send = 3,
-        Receive = 4,
-        Shutdown = 5,
-    };
-
-    [[nodiscard]] constexpr std::string_view describe(const TcpConnectionStep tcp_connection_step) noexcept {
-        using enum TcpConnectionStep;
-        switch (tcp_connection_step) {
-            case Socket:   return "failed to create socket";
-            case Address:  return "invalid host address";
-            case Connect:  return "failed to connect to server";
-            case Send:     return "failed to send data";
-            case Receive:  return "failed to receive data";
-            case Shutdown: return "failed to shutdown";
-        }
-        return "unknown connection step";
-    }
-
-    struct TcpErrorResult {
-        TcpConnectionStep step;
-        int error_number;
-    };
-
-    inline void print_error(const TcpErrorResult& tcp_error) {
-        const auto code = std::to_underlying(tcp_error.step);
-        if (tcp_error.error_number != 0) {
-            std::println(stderr, "TCP error: {}: {} (code {})",
-                describe(tcp_error.step), std::system_category().message(tcp_error.error_number), code);
-        } else {
-            std::println(stderr, "TCP error: {} (code {})", describe(tcp_error.step), code);
-        }
-    }
 
     class TcpConnection {
     private:
@@ -126,6 +88,11 @@ namespace Slipstream::Net {
 
         }
 
+        static TcpConnection CreateFromSocket(const int connected_fd) {
+            assert(connected_fd != -1);
+            return TcpConnection{connected_fd};
+        }
+
         [[nodiscard]] std::optional<TcpErrorResult> Send(const std::span<const std::byte> data) const {
 
             std::size_t total_bytes_sent{0};
@@ -183,6 +150,10 @@ namespace Slipstream::Net {
                 return TcpErrorResult{.step = TcpConnectionStep::Shutdown, .error_number = error_number};
             }
             return std::nullopt;
+        }
+
+        [[nodiscard]] int Get() const noexcept {
+            return sock_fd_;
         }
     };
 }
