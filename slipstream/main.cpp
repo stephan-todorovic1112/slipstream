@@ -69,13 +69,14 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    auto md_client_listener = std::move(md_client_listener_init_result.value());
+    const auto md_client_listener = std::move(md_client_listener_init_result.value());
 
     auto oe_client_listener_init_result = Slipstream::Network::InitializeListener(cfg.oe_host.c_str(), cfg.oe_port);
     if (!oe_client_listener_init_result.has_value()) {
         return EXIT_FAILURE;
     }
-    auto oe_client_listener = std::move(oe_client_listener_init_result.value());
+
+    const auto oe_client_listener = std::move(oe_client_listener_init_result.value());
 
     // Pass them to the network_thread
 

@@ -5,11 +5,14 @@
 #include <algorithm>
 #include <cstdint>
 #include <expected>
+#include <iostream>
 #include <utility>
+#include <variant>
 
 #include "slipstream/net/listener.hpp"
 #include "slipstream/net/tcp_connection.hpp"
 #include "slipstream/net/tcp_error_result.hpp"
+#include "slipstream/codec/frame_accumulator.hpp"
 
 
 namespace Slipstream::Network {
@@ -32,6 +35,7 @@ namespace Slipstream::Network {
 
     inline int RunNetworkHandler(const Net::Listener& md_listener, const Net::Listener& oe_listener) {
         using namespace Slipstream::Net;
+        using namespace Slipstream::Codec;
 
         auto md_accept_result = md_listener.Accept();
         if (!md_accept_result.has_value()) {
@@ -64,6 +68,9 @@ namespace Slipstream::Network {
             return std::ranges::any_of(pfds,[](pollfd& pfd){return pfd.revents & POLLHUP;});
         };
 
+        FrameAccumulator quote_accumulator{};
+        FrameAccumulator trade_accumulator{};
+
         while (true) {
             while (poll(pfds, std::size(pfds), -1) != -1) {
 
@@ -74,6 +81,51 @@ namespace Slipstream::Network {
 
                 if (data_received(0)) {
                     // Handle MD Data
+                    auto buffer = quote_accumulator.GetFreeSpace();
+                    auto receive_result = md_client.Receive(buffer);
+                    if (!receive_result.has_value()) {
+                        print_error(receive_result.error());
+                        return EXIT_FAILURE;
+                    }
+
+                    const auto bytes_received = receive_result.value();
+
+                    // When peer closes recv() returns 0, so we exit gracefully
+                    if (bytes_received == 0) {
+                        return EXIT_SUCCESS;
+                    }
+                    quote_accumulator.SetBytesWritten(bytes_received);
+
+                    while (true) {
+                        auto read_result = quote_accumulator.GetFrame();
+                        // Error Occurred
+                        if (!read_result.has_value()) {
+                            switch (const auto frame_read_error_result = read_result.error(); frame_read_error_result.frame_read_error) {
+                                // We can recover from corrupted body
+                                case FrameReadError::CorruptedBody:
+                                    continue;
+                                // Otherwise close the connection
+                                case FrameReadError::CloseConnection:
+                                    break;
+                            }
+                            print_error(read_result.error());
+                            return EXIT_FAILURE;
+                        }
+
+                        const auto frame_value = read_result.value();
+                        // Break on std::nullopt
+                        if (!frame_value.has_value()) {
+                            break;
+                        }
+
+                        const auto frame = frame_value.value();
+
+                        // Print ts for now
+                        std::cout << std::visit([](auto& alternative) {
+                             return alternative.ts_ns;
+                        },frame) << "\n";
+                    }
+
                 }
                 if (data_received(1)) {
                     // Handle OE Data
