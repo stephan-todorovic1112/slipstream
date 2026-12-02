@@ -1,6 +1,89 @@
+#include <CLI/CLI.hpp>
+
+#include <cstdint>
+#include <future>
+#include <map>
+#include <string>
+#include <thread>
+#include <utility>
 
 #include "slipstream/net/listener.hpp"
+#include "src/include/network/network_thread.hpp"
 
-int main() {
-    return 0;
+namespace {
+    enum class Transport { Tcp };
+
+    const std::map<std::string, Transport> transport_map{
+        {"tcp", Transport::Tcp},
+    };
+
+    struct Config {
+        std::string symbol;
+        std::int64_t max_quantity{};
+        double participation_cap{};
+        std::int64_t vwap_window_ms{};
+        double band_bps{};
+        std::string md_host;
+        std::uint16_t md_port{};
+        std::string oe_host;
+        std::uint16_t oe_port{};
+        Transport transport{Transport::Tcp};
+    };
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    CLI::App app{"Slipstream Server"};
+    Config cfg;
+
+    // Strategy Params
+    app.add_option("--symbol", cfg.symbol, "Instrument to trade; messages for other symbols are ignored")->required();
+    app.add_option("--max-quantity", cfg.max_quantity, "Ceiling on any trade")->required()->check(CLI::PositiveNumber);
+    app.add_option("--participation-cap", cfg.participation_cap, "Max fraction of cumulative market volume, in [0,1]")
+        ->required()
+        ->check(CLI::Range(0.0, 1.0));
+    app.add_option("--vwap-window-ms", cfg.vwap_window_ms, "Trailing rolling window length for the VWAP benchmark (ms)")
+        ->required()
+        ->check(CLI::PositiveNumber);
+    app.add_option("--band-bps", cfg.band_bps, "Required edge in basis points before crossing (1 bp = 0.01%)")
+        ->required()
+        ->check(CLI::NonNegativeNumber);
+
+    // Market Data Endpoint
+    app.add_option("--md-host", cfg.md_host, "Market data (quotes) host")->required()->check(CLI::ValidIPV4);
+    app.add_option("--md-port", cfg.md_port, "Market data (quotes) port")->required()->check(CLI::Range(1, 65535));
+
+    // Order Entry Endpoint
+    app.add_option("--oe-host", cfg.oe_host, "Order entry (trades) host")->required()->check(CLI::ValidIPV4);
+    app.add_option("--oe-port", cfg.oe_port, "Order entry (trades) port")->required()->check(CLI::Range(1, 65535));
+
+    app.add_option("--transport", cfg.transport, "Transport (currently only: tcp)")
+        ->transform(CLI::CheckedTransformer(transport_map, CLI::ignore_case))
+        ->default_str("tcp");
+
+    CLI11_PARSE(app, argc, argv);
+
+    // Initialize Both Listeners
+
+    auto md_client_listener_init_result = Slipstream::Network::InitializeListener(cfg.md_host.c_str(), cfg.md_port);
+    if (!md_client_listener_init_result.has_value()) {
+        return EXIT_FAILURE;
+    }
+
+    auto md_client_listener = std::move(md_client_listener_init_result.value());
+
+    auto oe_client_listener_init_result = Slipstream::Network::InitializeListener(cfg.oe_host.c_str(), cfg.oe_port);
+    if (!oe_client_listener_init_result.has_value()) {
+        return EXIT_FAILURE;
+    }
+    auto oe_client_listener = std::move(oe_client_listener_init_result.value());
+
+    // Pass them to the network_thread
+
+    std::packaged_task network_handler(Slipstream::Network::RunNetworkHandler);
+    std::future<int> network_handler_future = network_handler.get_future();
+
+    std::jthread network_thread(std::move(network_handler), std::cref(md_client_listener), std::cref(oe_client_listener));
+
+    const int NETWORK_HANDLER_RESULT = network_handler_future.get();
+    return NETWORK_HANDLER_RESULT;
 }

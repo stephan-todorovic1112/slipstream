@@ -19,8 +19,8 @@ namespace Slipstream::Net {
         static constexpr int MaxConnectionBacklog = 10;
 
         explicit Listener(TcpConnection connection) : connection_(std::move(connection)) {}
-    public:
 
+    public:
         static std::expected<Listener, TcpErrorResult> Create(const char* host, const std::uint16_t port) {
             // Need to create socket manually since TcpConnection::Connect() will
             // call connect() but we want to bind() -> listen()
@@ -28,7 +28,7 @@ namespace Slipstream::Net {
 
             if (sockfd < 0) {
                 const int error_number = errno;
-                return std::unexpected{TcpErrorResult {.step = TcpConnectionStep::Socket, .error_number = error_number}};
+                return std::unexpected{TcpErrorResult{.step = TcpConnectionStep::Socket, .error_number = error_number}};
             }
 
             // Wrap the sockfd in TcpConnection for RAII
@@ -38,7 +38,8 @@ namespace Slipstream::Net {
             int opt = 1;
             if (const int rv = setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)); rv < 0) {
                 const int error_number = errno;
-                return std::unexpected{TcpErrorResult {.step = TcpConnectionStep::SetSocketOptions, .error_number = error_number}};
+                return std::unexpected{
+                    TcpErrorResult{.step = TcpConnectionStep::SetSocketOptions, .error_number = error_number}};
             }
 
             sockaddr_in address{};
@@ -46,12 +47,12 @@ namespace Slipstream::Net {
             address.sin_port = htons(port);
 
             if (const int rv = inet_pton(AF_INET, host, &address.sin_addr); rv != 1) {
-                return std::unexpected{TcpErrorResult {.step = TcpConnectionStep::Address, .error_number = 0}};
+                return std::unexpected{TcpErrorResult{.step = TcpConnectionStep::Address, .error_number = 0}};
             }
 
             if (const int rv = bind(sockfd, reinterpret_cast<sockaddr*>(&address), sizeof(address)); rv < 0) {
                 const int error_number = errno;
-                return std::unexpected{TcpErrorResult {.step = TcpConnectionStep::Bind, .error_number = error_number}};
+                return std::unexpected{TcpErrorResult{.step = TcpConnectionStep::Bind, .error_number = error_number}};
             }
 
             if (const int rv = listen(sockfd, MaxConnectionBacklog); rv < 0) {
@@ -60,10 +61,9 @@ namespace Slipstream::Net {
             }
 
             return Listener{std::move(connection)};
-
         }
 
-        [[nodiscard]] std::expected<TcpConnection,TcpErrorResult> Accept() const {
+        [[nodiscard]] std::expected<TcpConnection, TcpErrorResult> Accept() const {
             while (true) {
                 const int peer_fd = accept(connection_.Get(), nullptr, nullptr);
 
@@ -79,10 +79,7 @@ namespace Slipstream::Net {
             }
         }
 
-        [[nodiscard]] int Get() const {
-            return connection_.Get();
-        }
-
+        [[nodiscard]] int Get() const { return connection_.Get(); }
     };
 
-}
+}  // namespace Slipstream::Net
