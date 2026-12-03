@@ -1,4 +1,5 @@
-add_executable(slipstream main.cpp)
+add_executable(slipstream src/main.cpp src/network_thread.cpp)
+target_include_directories(slipstream PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(
         slipstream
         PRIVATE

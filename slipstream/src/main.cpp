@@ -8,7 +8,7 @@
 #include <utility>
 
 #include "slipstream/net/listener.hpp"
-#include "src/include/network/network_thread.hpp"
+#include "slipstream/server/network_thread.hpp"
 
 namespace {
     enum class Transport { Tcp };
@@ -64,14 +64,14 @@ int main(int argc, char* argv[]) {
 
     // Initialize Both Listeners
 
-    auto md_client_listener_init_result = Slipstream::Network::InitializeListener(cfg.md_host.c_str(), cfg.md_port);
+    auto md_client_listener_init_result = Slipstream::Server::InitializeListener(cfg.md_host.c_str(), cfg.md_port);
     if (!md_client_listener_init_result.has_value()) {
         return EXIT_FAILURE;
     }
 
     const auto md_client_listener = std::move(md_client_listener_init_result.value());
 
-    auto oe_client_listener_init_result = Slipstream::Network::InitializeListener(cfg.oe_host.c_str(), cfg.oe_port);
+    auto oe_client_listener_init_result = Slipstream::Server::InitializeListener(cfg.oe_host.c_str(), cfg.oe_port);
     if (!oe_client_listener_init_result.has_value()) {
         return EXIT_FAILURE;
     }
@@ -80,7 +80,7 @@ int main(int argc, char* argv[]) {
 
     // Pass them to the network_thread
 
-    std::packaged_task network_handler(Slipstream::Network::RunNetworkHandler);
+    std::packaged_task network_handler(Slipstream::Server::RunNetworkHandler);
     std::future<int> network_handler_future = network_handler.get_future();
 
     std::jthread network_thread(std::move(network_handler), std::cref(md_client_listener), std::cref(oe_client_listener));

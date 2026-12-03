@@ -1,0 +1,186 @@
+#include "slipstream/server/network_thread.hpp"
+
+#include <poll.h>
+
+#include <algorithm>
+#include <array>
+#include <concepts>
+#include <cstdint>
+#include <expected>
+#include <iostream>
+#include <span>
+#include <utility>
+#include <variant>
+
+#include "slipstream/codec/frame_accumulator.hpp"
+#include "slipstream/net/listener.hpp"
+#include "slipstream/net/tcp_connection.hpp"
+#include "slipstream/net/tcp_error_result.hpp"
+
+namespace Slipstream::Server {
+
+    namespace {
+        template <std::size_t Capacity = Codec::DefaultCapacity>
+            requires Codec::ValidCapacity<Capacity>
+        struct ClientConnection {
+            Net::TcpConnection connection;
+            Codec::FrameAccumulator<Capacity> accumulator;
+        };
+
+        enum class Outcome : std::uint8_t {
+            Open = 1,
+            PeerClosed = 2,
+            Failed = 3,
+        };
+
+        template <std::convertible_to<int>... Fds>
+        constexpr std::array<pollfd, sizeof...(Fds)> CreatePollFileDescriptors(Fds... fds) {
+            return {pollfd{.fd = static_cast<int>(fds), .events = POLLIN, .revents = 0}...};
+        }
+
+        [[nodiscard]] bool HasDataReceived(std::span<pollfd> pfds, const std::size_t index) {
+            return pfds[index].revents & POLLIN;
+        }
+
+        [[nodiscard]] bool HasError(std::span<pollfd> pfds) {
+            return std::ranges::any_of(
+                pfds, [](const pollfd& pfd) { return pfd.revents & POLLERR || pfd.revents & POLLNVAL; });
+        }
+
+        [[nodiscard]] Outcome ReceiveAndDrain(ClientConnection<>& connection) {
+            using namespace Slipstream::Codec;
+
+            auto buffer = connection.accumulator.GetFreeSpace();
+            auto receive_result = connection.connection.Receive(buffer);
+
+            if (!receive_result.has_value()) {
+                print_error(receive_result.error());
+                return Outcome::Failed;
+            }
+
+            const auto bytes_received = receive_result.value();
+
+            // When peer closes recv() returns 0, so we exit gracefully
+            if (bytes_received == 0) {
+                return Outcome::PeerClosed;
+            }
+            connection.accumulator.SetBytesWritten(bytes_received);
+
+            while (true) {
+                auto read_result = connection.accumulator.GetFrame();
+                // Error Occurred
+                if (!read_result.has_value()) {
+                    switch (const auto frame_read_error_result = read_result.error();
+                            frame_read_error_result.frame_read_error) {
+                        // We can recover from corrupted body
+                        case FrameReadError::CorruptedBody:
+                            continue;
+                        // Otherwise close the connection
+                        case FrameReadError::CloseConnection:
+                            break;
+                    }
+                    print_error(read_result.error());
+                    return Outcome::Failed;
+                }
+
+                const auto frame_value = read_result.value();
+                // Break on std::nullopt
+                if (!frame_value.has_value()) {
+                    break;
+                }
+
+                const auto frame = frame_value.value();
+
+                // Print ts for now
+                std::cout << std::visit([](auto& alternative) { return alternative.ts_ns; }, frame) << "\n";
+            }
+
+            return Outcome::Open;
+        }
+    }  // namespace
+
+    std::expected<Net::Listener, int> InitializeListener(const char* host, const std::uint16_t port) {
+        using namespace Slipstream::Net;
+
+        auto listener_init_result = Listener::Create(host, port);
+        if (!listener_init_result.has_value()) {
+            const auto listener_init_error = listener_init_result.error();
+            print_error(listener_init_error);
+            return std::unexpected{EXIT_FAILURE};
+        }
+
+        return std::move(listener_init_result.value());
+    }
+
+    int RunNetworkHandler(const Net::Listener& md_listener, const Net::Listener& oe_listener) {
+        using namespace Slipstream::Net;
+        using namespace Slipstream::Codec;
+
+        // Setup MD / OE Client Connections
+        auto md_accept_result = md_listener.Accept();
+        if (!md_accept_result.has_value()) {
+            print_error(md_accept_result.error());
+            return EXIT_FAILURE;
+        }
+
+        ClientConnection md_client{
+            .connection = std::move(md_accept_result.value()),
+            .accumulator = FrameAccumulator{},
+        };
+
+        auto oe_accept_result = oe_listener.Accept();
+        if (!oe_accept_result.has_value()) {
+            print_error(oe_accept_result.error());
+            return EXIT_FAILURE;
+        }
+
+        ClientConnection oe_client{
+            .connection = std::move(oe_accept_result.value()),
+            .accumulator = FrameAccumulator{},
+        };
+
+        // Set Up the Poll File Descriptors
+        auto pfds = CreatePollFileDescriptors(md_client.connection.Get(), oe_client.connection.Get());
+
+        static constexpr int MD_CLIENT_INDEX = 0;
+        static constexpr int OE_CLIENT_INDEX = 1;
+
+        auto md_client_outcome{Outcome::Open};
+        auto oe_client_outcome{Outcome::Open};
+
+        while (true) {
+            while (poll(pfds.data(), std::size(pfds), -1) != -1) {
+                // POLLERR on one of the sockets
+                if (HasError(pfds)) {
+                    return EXIT_FAILURE;
+                }
+
+                if (HasDataReceived(pfds, MD_CLIENT_INDEX)) {
+                    md_client_outcome = ReceiveAndDrain(md_client);
+                }
+                if (HasDataReceived(pfds, OE_CLIENT_INDEX)) {
+                    // Handle OE Data
+                    oe_client_outcome = ReceiveAndDrain(oe_client);
+                }
+
+                // If either client Failed return a failure
+                if (oe_client_outcome == Outcome::Failed || md_client_outcome == Outcome::Failed) {
+                    return EXIT_FAILURE;
+                }
+
+                // Gracefully shutdown if either client closed the connection.
+                if (oe_client_outcome == Outcome::PeerClosed || md_client_outcome == Outcome::PeerClosed) {
+                    return EXIT_SUCCESS;
+                }
+            }
+
+            if (const int error_number = errno; error_number == EINTR) {
+                continue;
+            }
+
+            return EXIT_FAILURE;
+        }
+
+        return EXIT_SUCCESS;
+    }
+}  // namespace Slipstream::Server
