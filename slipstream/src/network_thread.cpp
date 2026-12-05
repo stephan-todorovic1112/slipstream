@@ -16,6 +16,7 @@
 #include "slipstream/net/listener.hpp"
 #include "slipstream/net/tcp_connection.hpp"
 #include "slipstream/net/tcp_error_result.hpp"
+#include "slipstream/concurrency/spsc_queue.hpp"
 
 namespace Slipstream::Server {
 

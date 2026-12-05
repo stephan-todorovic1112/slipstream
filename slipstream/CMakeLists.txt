@@ -5,6 +5,7 @@ target_link_libraries(
         PRIVATE
         slipstream_net
         slipstream_codec
+        slipstream_concurrency
         slipstream_options
         CLI11::CLI11
 )

@@ -1,0 +1,3 @@
+add_library(slipstream_concurrency INTERFACE)
+target_include_directories(slipstream_concurrency INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(slipstream_concurrency INTERFACE slipstream_options)
