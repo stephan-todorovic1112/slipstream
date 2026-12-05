@@ -9,6 +9,8 @@
 
 #include "slipstream/net/listener.hpp"
 #include "slipstream/server/network_thread.hpp"
+#include "slipstream/server/market_event.hpp"
+#include "slipstream/concurrency/spsc_queue.hpp"
 
 namespace {
     enum class Transport { Tcp };
@@ -78,12 +80,19 @@ int main(int argc, char* argv[]) {
 
     const auto oe_client_listener = std::move(oe_client_listener_init_result.value());
 
+    // Initialize SPSC Queue
+    auto spsc = Slipstream::Concurrency::SPSCQueue<Slipstream::Server::MarketEvent>{};
+
     // Pass them to the network_thread
 
     std::packaged_task network_handler(Slipstream::Server::RunNetworkHandler);
     std::future<int> network_handler_future = network_handler.get_future();
 
-    std::jthread network_thread(std::move(network_handler), std::cref(md_client_listener), std::cref(oe_client_listener));
+    std::jthread network_thread(
+        std::move(network_handler),
+        std::cref(md_client_listener),
+        std::cref(oe_client_listener),
+        std::ref(spsc));
 
     const int NETWORK_HANDLER_RESULT = network_handler_future.get();
     return NETWORK_HANDLER_RESULT;

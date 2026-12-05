@@ -8,7 +8,9 @@
 #include <cstdint>
 #include <expected>
 #include <iostream>
+#include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -17,12 +19,14 @@
 #include "slipstream/net/tcp_connection.hpp"
 #include "slipstream/net/tcp_error_result.hpp"
 #include "slipstream/concurrency/spsc_queue.hpp"
+#include "slipstream/server/market_event.hpp"
 
 namespace Slipstream::Server {
 
     namespace {
+
         template <std::size_t Capacity = Codec::DefaultCapacity>
-            requires Codec::ValidCapacity<Capacity>
+        requires Codec::ValidCapacity<Capacity>
         struct ClientConnection {
             Net::TcpConnection connection;
             Codec::FrameAccumulator<Capacity> accumulator;
@@ -48,7 +52,19 @@ namespace Slipstream::Server {
                 pfds, [](const pollfd& pfd) { return pfd.revents & POLLERR || pfd.revents & POLLNVAL; });
         }
 
-        [[nodiscard]] Outcome ReceiveAndDrain(ClientConnection<>& connection) {
+        [[nodiscard]] std::optional<MarketEvent> ToMarketEvent(const Messages::Body& message) {
+            if (const auto* quote = std::get_if<Messages::QuoteBody>(&message)) {
+                return MarketEvent{*quote};
+            }
+            if (const auto* trade = std::get_if<Messages::TradeBody>(&message)) {
+                return MarketEvent{*trade};
+            }
+
+            return std::nullopt;
+        }
+
+
+        [[nodiscard]] Outcome ReceiveAndDrain(ClientConnection<>& connection, Concurrency::SPSCQueue<MarketEvent>& queue) {
             using namespace Slipstream::Codec;
 
             auto buffer = connection.accumulator.GetFreeSpace();
@@ -90,10 +106,11 @@ namespace Slipstream::Server {
                     break;
                 }
 
-                const auto frame = frame_value.value();
+                const auto message = frame_value.value();
+                if (const auto market_event = ToMarketEvent(message); market_event.has_value()) {
+                    while (!queue.push(market_event.value())) {}
+                }
 
-                // Print ts for now
-                std::cout << std::visit([](auto& alternative) { return alternative.ts_ns; }, frame) << "\n";
             }
 
             return Outcome::Open;
@@ -113,7 +130,12 @@ namespace Slipstream::Server {
         return std::move(listener_init_result.value());
     }
 
-    int RunNetworkHandler(const Net::Listener& md_listener, const Net::Listener& oe_listener) {
+    int RunNetworkHandler(
+        const Net::Listener& md_listener,
+        const Net::Listener& oe_listener,
+        Concurrency::SPSCQueue<MarketEvent>& queue
+        )
+    {
         using namespace Slipstream::Net;
         using namespace Slipstream::Codec;
 
@@ -157,11 +179,11 @@ namespace Slipstream::Server {
                 }
 
                 if (HasDataReceived(pfds, MD_CLIENT_INDEX)) {
-                    md_client_outcome = ReceiveAndDrain(md_client);
+                    md_client_outcome = ReceiveAndDrain(md_client, queue);
                 }
                 if (HasDataReceived(pfds, OE_CLIENT_INDEX)) {
                     // Handle OE Data
-                    oe_client_outcome = ReceiveAndDrain(oe_client);
+                    oe_client_outcome = ReceiveAndDrain(oe_client,queue);
                 }
 
                 // If either client Failed return a failure
