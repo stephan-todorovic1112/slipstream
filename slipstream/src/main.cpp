@@ -99,7 +99,7 @@ int main(int argc, char* argv[]) {
     std::packaged_task business_handler(Slipstream::Server::RunBusinessHandler);
     std::future<int> business_handler_future = business_handler.get_future();
 
-    std::jthread business_thread{std::move(business_handler), std::ref(spsc)};
+    std::jthread business_thread{std::move(business_handler), std::ref(spsc), cfg.symbol};
 
     const int NETWORK_HANDLER_RESULT = network_handler_future.get();
     const int BUSINESS_HANDLER_RESULT = business_handler_future.get();
