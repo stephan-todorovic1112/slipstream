@@ -13,3 +13,4 @@ target_include_directories(test_helpers INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/sh
 add_subdirectory(codec)
 add_subdirectory(replay)
 add_subdirectory(net)
+add_subdirectory(concurrency)

@@ -3,7 +3,6 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
-#include <new>
 #include <type_traits>
 
 
@@ -78,6 +77,8 @@ namespace Slipstream::Concurrency {
 
             return true;
         }
+
+        constexpr std::size_t GetCapacity() { return Capacity; }
 
     };
 }
