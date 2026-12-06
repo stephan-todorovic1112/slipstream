@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
 #include <array>
-#include <cstring>
 #include <cstddef>
+#include <cstring>
 #include <span>
 #include <variant>
 

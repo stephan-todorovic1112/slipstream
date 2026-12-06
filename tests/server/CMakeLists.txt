@@ -1,0 +1,16 @@
+add_executable(
+        server_tests
+        server_test.cpp
+)
+
+target_link_libraries(
+        server_tests
+        PRIVATE
+        GTest::gtest_main
+        GTest::gmock
+        test_helpers
+        slipstream_server
+        slipstream_options
+)
+
+gtest_discover_tests(server_tests)

@@ -3,12 +3,11 @@
 
 #include <stdexcept>
 
+#include "test_bodies.hpp"
+#include "codec_test.hpp"
 #include "slipstream/codec/encoder.hpp"
 #include "slipstream/messages/gcmd.hpp"
 #include "to_bytes.hpp"
-#include "test_bodies.hpp"
-#include "codec_test.hpp"
-
 
 // GCMD Message Tests
 

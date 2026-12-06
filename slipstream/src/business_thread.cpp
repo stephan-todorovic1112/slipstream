@@ -1,11 +1,14 @@
 
-#include <cstring>
+#include "slipstream/server/business_thread.hpp"
+
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <string>
+#include <type_traits>
 #include <variant>
 
-#include "slipstream/server/business_thread.hpp"
+#include "slipstream/server/l1_book.hpp"
 
 namespace Slipstream::Server {
 
@@ -18,10 +21,23 @@ namespace Slipstream::Server {
                 return std::string_view{alt.symbol, strnlen(alt.symbol, sizeof(alt.symbol))} == expected;
             }, market_event);
         }
+
+        void HandleMarketEvent(const MarketEvent& market_event, L1Book& l1_book) {
+            std::visit([&l1_book](const auto& alternative) ->void  {
+                using TEvent = std::remove_cvref_t<decltype(alternative)>;
+                if constexpr (std::is_same_v<TEvent, Messages::QuoteBody>) {
+                    l1_book.Update(alternative);
+                } else {
+                    return;
+                }
+            },market_event);
+        }
+
     }
 
     int RunBusinessHandler(Concurrency::SPSCQueue<MarketEvent>& queue, const std::string_view symbol) {
 
+        L1Book l1_book;
         while (true) {
 
             MarketEvent market_event;
@@ -31,6 +47,8 @@ namespace Slipstream::Server {
             if (!IsSymbolMatch(market_event, symbol)) {
                 continue;
             }
+
+            HandleMarketEvent(market_event, l1_book);
 
             // Print for now
             std::cout << std::visit([](const auto& alternative) {

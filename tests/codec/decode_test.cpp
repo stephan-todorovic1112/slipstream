@@ -6,12 +6,12 @@
 #include <span>
 #include <variant>
 
+#include "test_bodies.hpp"
+#include "body_printers.hpp"
+#include "codec_test.hpp"
 #include "slipstream/codec/decoder.hpp"
 #include "slipstream/codec/encoder.hpp"
-#include "body_printers.hpp"
 #include "wire_offsets.hpp"
-#include "test_bodies.hpp"
-#include "codec_test.hpp"
 
 class DecodeSuccessTest : public CodecTest,
 public testing::WithParamInterface<Slipstream::Messages::Body> {};
