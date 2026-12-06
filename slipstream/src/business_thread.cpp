@@ -9,6 +9,7 @@
 #include <variant>
 
 #include "slipstream/server/l1_book.hpp"
+#include "slipstream/server/rolling_vwap.hpp"
 
 namespace Slipstream::Server {
 
