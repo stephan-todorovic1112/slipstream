@@ -11,6 +11,8 @@
 
 namespace Slipstream::Server {
 
+    inline constexpr std::int64_t ExpectedSlotSize = 24;
+
     class RollingVwap {
     private:
         struct Slot {
@@ -18,6 +20,8 @@ namespace Slipstream::Server {
             std::int64_t product; // (bid_px * bid_qty) + (ask_px * ask_qty)
             std::int64_t qty_sum; // (bid_qty + ask_qty)
         };
+
+        static_assert(sizeof(Slot) == ExpectedSlotSize, "Slot size doesn't match expected");
 
         std::vector<Slot> buffer;
         std::size_t capacity;

@@ -12,6 +12,7 @@
 #include "slipstream/server/business_thread.hpp"
 #include "slipstream/server/market_event.hpp"
 #include "slipstream/concurrency/spsc_queue.hpp"
+#include "slipstream/server/vwap_constants.hpp"
 
 
 namespace {
@@ -47,7 +48,7 @@ int main(int argc, char* argv[]) {
         ->check(CLI::Range(0.0, 1.0));
     app.add_option("--vwap-window-ms", cfg.vwap_window_ms, "Trailing rolling window length for the VWAP benchmark (ms)")
         ->required()
-        ->check(CLI::PositiveNumber);
+        ->check(CLI::Range(1L, Slipstream::Server::Constants::MaxWindowMs));
     app.add_option("--band-bps", cfg.band_bps, "Required edge in basis points before crossing (1 bp = 0.01%)")
         ->required()
         ->check(CLI::NonNegativeNumber);
@@ -96,10 +97,15 @@ int main(int argc, char* argv[]) {
         std::cref(oe_client_listener),
         std::ref(spsc));
 
+    // Business Thread
+
+    const std::size_t buffer_capacity = Slipstream::Server::Constants::CalculateBufferCapacity(cfg.vwap_window_ms);
+    const std::int64_t window_ns = Slipstream::Server::Constants::CalculateWindowNs(cfg.vwap_window_ms);
+
     std::packaged_task business_handler(Slipstream::Server::RunBusinessHandler);
     std::future<int> business_handler_future = business_handler.get_future();
 
-    std::jthread business_thread{std::move(business_handler), std::ref(spsc), cfg.symbol};
+    std::jthread business_thread{std::move(business_handler), std::ref(spsc), cfg.symbol, buffer_capacity, window_ns};
 
     const int NETWORK_HANDLER_RESULT = network_handler_future.get();
     const int BUSINESS_HANDLER_RESULT = business_handler_future.get();

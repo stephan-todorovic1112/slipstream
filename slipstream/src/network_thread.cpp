@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <concepts>
 #include <cstdint>
 #include <expected>
@@ -52,19 +53,23 @@ namespace Slipstream::Server {
                 pfds, [](const pollfd& pfd) { return pfd.revents & POLLERR || pfd.revents & POLLNVAL; });
         }
 
-        [[nodiscard]] std::optional<MarketEvent> ToMarketEvent(const Messages::Body& message) {
+        [[nodiscard]] std::optional<MarketData> ToMarketEvent(const Messages::Body& message) {
             if (const auto* quote = std::get_if<Messages::QuoteBody>(&message)) {
-                return MarketEvent{*quote};
+                return MarketData{*quote};
             }
             if (const auto* trade = std::get_if<Messages::TradeBody>(&message)) {
-                return MarketEvent{*trade};
+                return MarketData{*trade};
             }
 
             return std::nullopt;
         }
 
 
-        [[nodiscard]] Outcome ReceiveAndDrain(ClientConnection<>& connection, Concurrency::SPSCQueue<MarketEvent>& queue) {
+        [[nodiscard]] Outcome ReceiveAndDrain(
+            ClientConnection<>& connection,
+            Concurrency::SPSCQueue<MarketEvent>& queue,
+            const std::int64_t arrived_at_ns)
+        {
             using namespace Slipstream::Codec;
 
             auto buffer = connection.accumulator.GetFreeSpace();
@@ -108,7 +113,7 @@ namespace Slipstream::Server {
 
                 const auto message = frame_value.value();
                 if (const auto market_event = ToMarketEvent(message); market_event.has_value()) {
-                    while (!queue.push(market_event.value())) {}
+                    while (!queue.push(MarketEvent{.event = market_event.value(), .arrived_at_ns = arrived_at_ns})) {}
                 }
 
             }
@@ -177,13 +182,14 @@ namespace Slipstream::Server {
                 if (HasError(pfds)) {
                     return EXIT_FAILURE;
                 }
+                const std::int64_t arrived_at_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 
                 if (HasDataReceived(pfds, MD_CLIENT_INDEX)) {
-                    md_client_outcome = ReceiveAndDrain(md_client, queue);
+                    md_client_outcome = ReceiveAndDrain(md_client, queue, arrived_at_ns);
                 }
                 if (HasDataReceived(pfds, OE_CLIENT_INDEX)) {
                     // Handle OE Data
-                    oe_client_outcome = ReceiveAndDrain(oe_client,queue);
+                    oe_client_outcome = ReceiveAndDrain(oe_client,queue, arrived_at_ns);
                 }
 
                 // If either client Failed return a failure
