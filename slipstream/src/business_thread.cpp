@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <print>
 #include <string>
 #include <type_traits>
 #include <variant>
@@ -59,6 +60,15 @@ namespace Slipstream::Server {
             }, event_data.event);
         }
 
+        void TempPrinter(RollingVwap& rolling_vwap , std::int64_t arrival_time) {
+            if (const auto& vwap = rolling_vwap.GetVwap(arrival_time); vwap.has_value()) {
+                std::println("Time {} : VWAP {}", arrival_time, vwap.value());
+            } else {
+                std::println("Time {} : VWAP: N/A", arrival_time);
+            }
+
+        }
+
     }
 
     int RunBusinessHandler(Concurrency::SPSCQueue<MarketEvent>& queue,
@@ -82,7 +92,9 @@ namespace Slipstream::Server {
             if (const bool succeeded  = HandleMarketEvent(market_data, l1_book,rolling_vwap);
                 !succeeded) {
                 return EXIT_FAILURE;
-            };
+            }
+
+            TempPrinter(rolling_vwap, market_data.arrived_at_ns);
 
         }
 
