@@ -10,6 +10,8 @@
 #include <type_traits>
 #include <variant>
 
+#include "slipstream/concurrency/spsc_queue.hpp"
+#include "slipstream/server/market_event.hpp"
 #include "slipstream/server/l1_book.hpp"
 #include "slipstream/server/rolling_vwap.hpp"
 #include "slipstream/server/vwap_constants.hpp"
@@ -19,14 +21,6 @@
 namespace Slipstream::Server {
 
     namespace {
-        // Message symbol is not null terminated, so we must compare with
-        // strnlen with sizeof(symbol) so no more than 12 bytes are read
-        // otherwise strnlen would scan until it finds null-terminator (never if all 12 are used)
-        bool IsSymbolMatch(const MarketData& market_event, std::string_view expected) {
-            return std::visit([expected](const auto& alt) ->bool {
-                return std::string_view{alt.symbol, strnlen(alt.symbol, sizeof(alt.symbol))} == expected;
-            }, market_event);
-        }
 
         // Bid / Ask price and quantity must be > 0 and <= Max
         [[nodiscard]] bool IsQuoteValid(const Messages::QuoteBody quote) {

@@ -5,7 +5,7 @@
 /*
  * Do not modify these test bodies, encode_test.cpp rely on these
  * exact byte values for comparison.
-*/
+ */
 namespace TestBodies {
 
     inline constexpr Slipstream::Messages::QuoteBody SampleQuoteBody{
@@ -55,5 +55,4 @@ namespace TestBodies {
         .reason_code = Slipstream::Messages::ReasonCode::Throttle,
     };
 
-
-}
+}  // namespace TestBodies

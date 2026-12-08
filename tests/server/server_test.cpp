@@ -1,8 +1,12 @@
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
+#include <string>
 
+#include "slipstream/server/market_event.hpp"
 #include "slipstream/server/l1_book.hpp"
 #include "slipstream/server/rolling_vwap.hpp"
 #include "slipstream/messages/gcmd.hpp"
@@ -352,3 +356,93 @@ TEST(RollingVwap, FullBufferReturnsFalse) {
     ASSERT_EQ(vwap_result.value(), expected_vwap);
 
 }
+
+TEST(SymbolTests, SameSymbolMarketDataMatches) {
+    using namespace Slipstream::Server;
+    using namespace Slipstream::Messages;
+
+    const std::string expected = "SYNTH1";
+
+    QuoteBody quote{};
+    std::memcpy(&quote.symbol, expected.c_str(), expected.size());
+
+    TradeBody trade{};
+    std::memcpy(&trade.symbol, expected.c_str(), expected.size());
+
+    MarketData quote_data { quote};
+    MarketData trade_data { trade};
+
+    const auto quote_match = IsSymbolMatch(quote_data, expected);
+    ASSERT_TRUE(quote_match);
+
+    const auto trade_match = IsSymbolMatch(trade_data, expected);
+    ASSERT_TRUE(trade_match);
+}
+
+TEST(SymbolTests, MismatchedSymbolsRejected) {
+    using namespace Slipstream::Server;
+    using namespace Slipstream::Messages;
+
+    const std::string expected = "SYNTH1";
+
+    const std::string different_number = "SYNTH2";
+    const std::string missing_number = "SYNTH";
+    const std::string too_long = "SYNTH10";
+
+    std::array mismatches{different_number,missing_number, too_long};
+
+    QuoteBody quote{};
+    std::memcpy(&quote.symbol, expected.c_str(), expected.size());
+
+    TradeBody trade{};
+    std::memcpy(&trade.symbol, expected.c_str(), expected.size());
+
+    MarketData quote_data { quote};
+    MarketData trade_data { trade};
+
+    for (const auto& mismatch : mismatches) {
+        const auto is_quote_match = IsSymbolMatch(quote_data, mismatch);
+        const auto trade_match = IsSymbolMatch(trade_data, mismatch);
+        ASSERT_FALSE(is_quote_match);
+        ASSERT_FALSE(trade_match);
+    }
+}
+
+TEST(SymbolTests, HandlesFullWidthNonTerminatedCorrectly) {
+    using namespace Slipstream::Server;
+    using namespace Slipstream::Messages;
+
+    // Size 12 no null terminator
+    const std::string expected = "ABCDEFGHIJKL";
+
+    const std::string max_length_invalid = "AAAAAAAAAAAA";
+
+    QuoteBody quote{};
+    std::memcpy(&quote.symbol, expected.c_str(), expected.size());
+
+    TradeBody trade{};
+    std::memcpy(&trade.symbol, expected.c_str(), expected.size());
+
+    const auto quote_match = IsSymbolMatch(quote, expected);
+    ASSERT_TRUE(quote_match);
+    const auto trade_match = IsSymbolMatch(trade, expected);
+    ASSERT_TRUE(trade_match);
+
+    const auto quote_match_2 = IsSymbolMatch(quote, max_length_invalid);
+    ASSERT_FALSE(quote_match_2);
+    const auto trade_match_2 = IsSymbolMatch(trade, max_length_invalid);
+    ASSERT_FALSE(trade_match_2);
+
+}
+
+
+
+
+
+
+
+
+
+
+
+
