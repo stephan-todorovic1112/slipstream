@@ -1,6 +1,7 @@
 #pragma once
 
 #include <expected>
+#include <stop_token>
 
 #include "slipstream/net/listener.hpp"
 #include "slipstream/concurrency/spsc_queue.hpp"
@@ -10,6 +11,11 @@
 namespace Slipstream::Server {
 
     [[nodiscard]] std::expected<Net::Listener, int> InitializeListener(const char* host, const std::uint16_t port);
-    int RunNetworkHandler(const Net::Listener& md_listener, const Net::Listener& oe_listener, Concurrency::SPSCQueue<MarketEvent>& queue);
+    int RunNetworkHandler(
+        std::stop_source stop_source,
+        const Net::Listener& md_listener,
+        const Net::Listener& oe_listener,
+        Concurrency::SPSCQueue<MarketEvent>& queue
+        );
 
 }

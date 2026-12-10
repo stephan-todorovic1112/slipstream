@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <future>
 #include <map>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <utility>
@@ -86,16 +87,21 @@ int main(int argc, char* argv[]) {
     // Initialize SPSC Queue
     auto spsc = Slipstream::Concurrency::SPSCQueue<Slipstream::Server::MarketEvent>{};
 
+    // Create a stop_source for clean exiting on either client shutdown
+    std::stop_source stop_source{};
+
     // Pass them to the network_thread
 
     std::packaged_task network_handler(Slipstream::Server::RunNetworkHandler);
     std::future<int> network_handler_future = network_handler.get_future();
 
-    std::jthread network_thread(
+    std::jthread network_thread{
         std::move(network_handler),
+        stop_source,
         std::cref(md_client_listener),
         std::cref(oe_client_listener),
-        std::ref(spsc));
+        std::ref(spsc)
+    };
 
     // Business Thread
 
@@ -105,7 +111,14 @@ int main(int argc, char* argv[]) {
     std::packaged_task business_handler(Slipstream::Server::RunBusinessHandler);
     std::future<int> business_handler_future = business_handler.get_future();
 
-    std::jthread business_thread{std::move(business_handler), std::ref(spsc), cfg.symbol, buffer_capacity, window_ns};
+    std::jthread business_thread{
+        std::move(business_handler),
+        stop_source,
+        std::ref(spsc),
+        cfg.symbol,
+        buffer_capacity,
+        window_ns
+    };
 
     const int NETWORK_HANDLER_RESULT = network_handler_future.get();
     const int BUSINESS_HANDLER_RESULT = business_handler_future.get();

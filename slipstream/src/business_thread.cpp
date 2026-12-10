@@ -6,6 +6,7 @@
 #include <cstring>
 #include <iostream>
 #include <print>
+#include <stop_token>
 #include <string>
 #include <type_traits>
 #include <variant>
@@ -60,35 +61,79 @@ namespace Slipstream::Server {
             } else {
                 std::println("Time {} : VWAP: N/A", arrival_time);
             }
+        }
 
+        enum class ProcessMarketDateOutcome : std::uint8_t {\
+            Processed = 1,
+            Empty = 2,
+            Failed = 3,
+        };
+
+        [[nodiscard]] ProcessMarketDateOutcome ProcessMarketData(
+            Concurrency::SPSCQueue<MarketEvent>& queue,
+            RollingVwap& rolling_vwap,
+            L1Book& l1_book,
+            const std::string_view symbol)
+        {
+            using enum ProcessMarketDateOutcome;
+
+            MarketEvent market_data;
+            if (!queue.pop(market_data)) {
+                return Empty;
+            }
+
+            // Skip it if it's not the ticker we are interested in
+            if (!IsSymbolMatch(market_data.event, symbol)) {
+                return Processed;
+            }
+
+            if (const bool succeeded  = HandleMarketEvent(market_data, l1_book,rolling_vwap); !succeeded) {
+                return Failed; // Failure
+            }
+
+            TempPrinter(rolling_vwap, market_data.arrived_at_ns);
+            return Processed;
         }
 
     }
 
-    int RunBusinessHandler(Concurrency::SPSCQueue<MarketEvent>& queue,
-                            const std::string_view symbol,
-                            const std::size_t buffer_capacity,
-                            const std::int64_t window_ns)
+    int RunBusinessHandler(
+        std::stop_source stop_source,
+        Concurrency::SPSCQueue<MarketEvent>& queue,
+        const std::string_view symbol,
+        const std::size_t buffer_capacity,
+        const std::int64_t window_ns)
     {
+        using enum ProcessMarketDateOutcome;
+
         L1Book l1_book;
         RollingVwap rolling_vwap{buffer_capacity,window_ns};
 
         while (true) {
 
-            MarketEvent market_data;
-            while (!queue.pop(market_data)) {}
+            // Check if a stop was requested first, then drain the queue (if we check after new items may have been pushed)
+            if (stop_source.stop_requested()) {
 
-            // Skip it if it's not the ticker we are interested in
-            if (!IsSymbolMatch(market_data.event, symbol)) {
-                continue;
+                while (true) {
+
+                    // Keep going until Queue is Empty or Fails
+                    switch (ProcessMarketData(queue, rolling_vwap, l1_book,symbol)) {
+                        case Processed:
+                            break;
+                        case Empty:
+                            return EXIT_SUCCESS;
+                        case Failed:
+                            stop_source.request_stop();
+                            return EXIT_FAILURE;
+                    }
+                }
+                break;
             }
 
-            if (const bool succeeded  = HandleMarketEvent(market_data, l1_book,rolling_vwap);
-                !succeeded) {
+            if (const auto outcome = ProcessMarketData(queue, rolling_vwap, l1_book,symbol); outcome == Failed) {
+                stop_source.request_stop();
                 return EXIT_FAILURE;
             }
-
-            TempPrinter(rolling_vwap, market_data.arrived_at_ns);
 
         }
 
