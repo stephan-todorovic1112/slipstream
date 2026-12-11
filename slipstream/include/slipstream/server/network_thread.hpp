@@ -6,6 +6,7 @@
 #include "slipstream/net/listener.hpp"
 #include "slipstream/concurrency/spsc_queue.hpp"
 #include "slipstream/server/market_event.hpp"
+#include "slipstream/messages/gcoe.hpp"
 
 
 namespace Slipstream::Server {
@@ -15,7 +16,8 @@ namespace Slipstream::Server {
         std::stop_source stop_source,
         const Net::Listener& md_listener,
         const Net::Listener& oe_listener,
-        Concurrency::SPSCQueue<MarketEvent>& queue
+        Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
+        Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue
         );
 
 }

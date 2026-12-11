@@ -1,5 +1,4 @@
 #include <CLI/CLI.hpp>
-
 #include <cstdint>
 #include <future>
 #include <map>
@@ -8,13 +7,13 @@
 #include <thread>
 #include <utility>
 
+#include "slipstream/concurrency/spsc_queue.hpp"
+#include "slipstream/messages/gcoe.hpp"
 #include "slipstream/net/listener.hpp"
-#include "slipstream/server/network_thread.hpp"
 #include "slipstream/server/business_thread.hpp"
 #include "slipstream/server/market_event.hpp"
-#include "slipstream/concurrency/spsc_queue.hpp"
+#include "slipstream/server/network_thread.hpp"
 #include "slipstream/server/vwap_constants.hpp"
-
 
 namespace {
     enum class Transport { Tcp };
@@ -84,8 +83,10 @@ int main(int argc, char* argv[]) {
 
     const auto oe_client_listener = std::move(oe_client_listener_init_result.value());
 
-    // Initialize SPSC Queue
-    auto spsc = Slipstream::Concurrency::SPSCQueue<Slipstream::Server::MarketEvent>{};
+    // Initialize SPSC Queues for Market Events (Network -> Business)
+    // and for New Orders (Business -> Network)
+    auto market_event_spsc = Slipstream::Concurrency::SPSCQueue<Slipstream::Server::MarketEvent>{};
+    auto order_spsc = Slipstream::Concurrency::SPSCQueue<Slipstream::Messages::NewOrderBody>{};
 
     // Create a stop_source for clean exiting on either client shutdown
     std::stop_source stop_source{};
@@ -100,7 +101,8 @@ int main(int argc, char* argv[]) {
         stop_source,
         std::cref(md_client_listener),
         std::cref(oe_client_listener),
-        std::ref(spsc)
+        std::ref(market_event_spsc),
+        std::ref(order_spsc),
     };
 
     // Business Thread
@@ -114,7 +116,8 @@ int main(int argc, char* argv[]) {
     std::jthread business_thread{
         std::move(business_handler),
         stop_source,
-        std::ref(spsc),
+        std::ref(market_event_spsc),
+        std::ref(order_spsc),
         cfg.symbol,
         buffer_capacity,
         window_ns

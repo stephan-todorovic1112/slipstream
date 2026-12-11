@@ -18,7 +18,10 @@
 #include <utility>
 #include <variant>
 
+#include "slipstream/codec/encoder.hpp"
 #include "slipstream/codec/frame_accumulator.hpp"
+#include "slipstream/codec/frame_header.hpp"
+#include "slipstream/codec/msg_traits.hpp"
 #include "slipstream/concurrency/spsc_queue.hpp"
 #include "slipstream/net/listener.hpp"
 #include "slipstream/net/tcp_connection.hpp"
@@ -28,6 +31,9 @@
 namespace Slipstream::Server {
 
     namespace {
+
+        constexpr std::size_t NewOrderBufferSize = Codec::Constants::FrameHeaderBytes
+            + Codec::MsgTraits<Messages::NewOrderBody>::body_len;
 
         template <std::size_t Capacity = Codec::DefaultCapacity>
         requires Codec::ValidCapacity<Capacity>
@@ -71,7 +77,7 @@ namespace Slipstream::Server {
         [[nodiscard]] Outcome ReceiveAndDrain(
             const std::stop_token& stoken,
             ClientConnection<>& connection,
-            Concurrency::SPSCQueue<MarketEvent>& queue,
+            Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
             const std::int64_t arrived_at_ns)
         {
             using namespace Slipstream::Codec;
@@ -119,7 +125,7 @@ namespace Slipstream::Server {
                 const auto message = frame_value.value();
                 if (const auto market_event = ToMarketEvent(message); market_event.has_value()) {
                     // Push-Retry Loop
-                    while (!queue.push(MarketEvent{.event = market_event.value(), .arrived_at_ns = arrived_at_ns})) {
+                    while (!market_event_queue.push(MarketEvent{.event = market_event.value(), .arrived_at_ns = arrived_at_ns})) {
                         // If business thread dies, queue will fill up and this will loop forever
                         if (stoken.stop_requested()) {
                             return Outcome::Failed;
@@ -130,6 +136,37 @@ namespace Slipstream::Server {
             }
 
             return Outcome::Open;
+        }
+
+        [[nodiscard]] Outcome ProcessNewOrder(
+            Net::TcpConnection& oe_client,
+            Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue)
+        {
+            using namespace Slipstream::Messages;
+
+            NewOrderBody order{};
+            while (true)
+            {
+                // If the order_queue is empty we can return
+                if (const bool pop_result = order_queue.pop(order); !pop_result) {
+                    break;
+                }
+
+                // Create a buffer of exact wire-size and encode
+                std::array<std::byte, NewOrderBufferSize> buffer{};
+                const std::span buffer_view{buffer};
+                const std::size_t bytes_written = Codec::Encode(order, buffer_view);
+
+                // Send the first bytes_written bytes
+                if (auto send_error = oe_client.Send(buffer_view.first(bytes_written)); send_error.has_value()) {
+                    Net::print_error(send_error.value());
+                    return Outcome::Failed; // Failed or Peer Closed???
+                }
+
+            }
+
+            return Outcome::Open;
+
         }
     }  // namespace
 
@@ -150,7 +187,8 @@ namespace Slipstream::Server {
         std::stop_source stop_source,
         const Net::Listener& md_listener,
         const Net::Listener& oe_listener,
-        Concurrency::SPSCQueue<MarketEvent>& queue
+        Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
+        [[maybe_unused]]Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue
         )
     {
         using namespace Slipstream::Net;
@@ -190,9 +228,7 @@ namespace Slipstream::Server {
 
         const std::stop_token stoken = stop_source.get_token();
 
-        constexpr int time_out = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::seconds{5}
-        ).count();
+        constexpr int time_out{0};
 
         while (true) {
             while (poll(pfds.data(), std::size(pfds), time_out) != -1)
@@ -207,14 +243,16 @@ namespace Slipstream::Server {
                     stop_source.request_stop();
                     return EXIT_FAILURE;
                 }
-                const std::int64_t arrived_at_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                const std::int64_t arrived_at_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch()
+                    ).count();
 
                 if (HasDataReceived(pfds, MD_CLIENT_INDEX)) {
-                    md_client_outcome = ReceiveAndDrain(stoken,md_client, queue, arrived_at_ns);
+                    md_client_outcome = ReceiveAndDrain(stoken,md_client, market_event_queue, arrived_at_ns);
                 }
                 if (HasDataReceived(pfds, OE_CLIENT_INDEX)) {
                     // Handle OE Data
-                    oe_client_outcome = ReceiveAndDrain(stoken,oe_client,queue, arrived_at_ns);
+                    oe_client_outcome = ReceiveAndDrain(stoken,oe_client,market_event_queue, arrived_at_ns);
                 }
 
                 // If either client Failed return a failure and alert the business thread to stop
@@ -227,6 +265,18 @@ namespace Slipstream::Server {
                 if (oe_client_outcome == Outcome::PeerClosed || md_client_outcome == Outcome::PeerClosed) {
                     stop_source.request_stop();
                     return EXIT_SUCCESS;
+                }
+
+                // Send NewOrders -> OE_Client (after socket checks to avoid sending on dead socket)
+                switch (ProcessNewOrder(oe_client.connection, order_queue)) {
+                    case Outcome::Open:
+                        break;
+                    case Outcome::Failed:
+                        stop_source.request_stop();
+                        return EXIT_FAILURE;
+                    case Outcome::PeerClosed:
+                        stop_source.request_stop();
+                        return EXIT_SUCCESS;
                 }
             }
 

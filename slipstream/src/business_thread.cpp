@@ -23,6 +23,12 @@ namespace Slipstream::Server {
 
     namespace {
 
+        std::uint64_t GetCurrentTimeNs() {
+            return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()
+                ).count());
+        }
+
         // Bid / Ask price and quantity must be > 0 and <= Max
         [[nodiscard]] bool IsQuoteValid(const Messages::QuoteBody quote) {
             return quote.bid_px > 0 && quote.ask_px > 0
@@ -31,11 +37,51 @@ namespace Slipstream::Server {
                     && quote.bid_qty <= Constants::MaxQuantity && quote.ask_qty <= Constants::MaxQuantity;
         }
 
+        [[nodiscard]] std::optional<Messages::Side> MapAggressorToSide(Messages::Aggressor aggressor) {
+            using namespace Messages;
+            switch (aggressor) {
+                case Aggressor::Buyer:
+                    return Side::Buy;
+                case Aggressor::Seller:
+                    return Side::Sell;
+                case Aggressor::Unknown:
+                default:
+                    return std::nullopt;
+            }
+        }
+
+        [[nodiscard]] std::optional<Messages::NewOrderBody> CreateNewOrder(const Messages::TradeBody& trade) {
+            using namespace Slipstream::Messages;
+
+            const auto mapped_side = MapAggressorToSide(trade.aggressor);
+            if (!mapped_side.has_value()) {
+                return std::nullopt;
+            }
+
+            static std::uint64_t counter{0};
+            NewOrderBody new_order_body{};
+
+            new_order_body.client_order_id = ++counter;
+            std::memcpy(&new_order_body.symbol, &trade.symbol, strnlen(trade.symbol, sizeof(trade.symbol)));
+            new_order_body.status =  OrderStatus::Accepted;
+            new_order_body.ts_ns = GetCurrentTimeNs();
+            new_order_body.trade_id = trade.trade_id;
+            new_order_body.side = mapped_side.value();
+            new_order_body.qty = trade.qty;
+            new_order_body.limit_px = trade.px;
+
+            return new_order_body;
+        }
+
         [[nodiscard]] bool HandleMarketEvent(
+            const std::stop_token& stoken,
             const MarketEvent& event_data,
             L1Book& l1_book,
-            RollingVwap& rolling_vwap)
+            RollingVwap& rolling_vwap,
+            Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue
+            )
         {
+            [[maybe_unused]] static std::uint64_t invalid_trade_aggressor_count{0};
             return std::visit([&](const auto& alt) -> bool  {
                 using TEvent = std::remove_cvref_t<decltype(alt)>;
                 if constexpr (std::is_same_v<TEvent, Messages::QuoteBody>) {
@@ -47,7 +93,21 @@ namespace Slipstream::Server {
                     // Invalid Quote dropped
                     return true;
 
-                } else {
+                } else if constexpr (std::is_same_v<TEvent, Messages::TradeBody>) {
+
+                    const auto order_result = CreateNewOrder(alt);
+                    if (!order_result.has_value()) {
+                        // Unknown Aggressor ?? Print?
+                        ++invalid_trade_aggressor_count;
+                        std::println("Unknown Aggressor for Trade {}", alt.trade_id);
+                        return true;
+                    }
+                    while (!order_queue.push(order_result.value())) {
+                        if (stoken.stop_requested()) {
+                            return false;
+                        }
+                    }
+
                     return true;
                 }
 
@@ -70,7 +130,9 @@ namespace Slipstream::Server {
         };
 
         [[nodiscard]] ProcessMarketDateOutcome ProcessMarketData(
-            Concurrency::SPSCQueue<MarketEvent>& queue,
+            const std::stop_token& stoken,
+            Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
+            Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
             RollingVwap& rolling_vwap,
             L1Book& l1_book,
             const std::string_view symbol)
@@ -78,7 +140,7 @@ namespace Slipstream::Server {
             using enum ProcessMarketDateOutcome;
 
             MarketEvent market_data;
-            if (!queue.pop(market_data)) {
+            if (!market_event_queue.pop(market_data)) {
                 return Empty;
             }
 
@@ -87,7 +149,7 @@ namespace Slipstream::Server {
                 return Processed;
             }
 
-            if (const bool succeeded  = HandleMarketEvent(market_data, l1_book,rolling_vwap); !succeeded) {
+            if (const bool succeeded  = HandleMarketEvent(stoken, market_data, l1_book,rolling_vwap,order_queue); !succeeded) {
                 return Failed; // Failure
             }
 
@@ -99,7 +161,8 @@ namespace Slipstream::Server {
 
     int RunBusinessHandler(
         std::stop_source stop_source,
-        Concurrency::SPSCQueue<MarketEvent>& queue,
+        Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
+        [[maybe_unused]]Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
         const std::string_view symbol,
         const std::size_t buffer_capacity,
         const std::int64_t window_ns)
@@ -109,6 +172,8 @@ namespace Slipstream::Server {
         L1Book l1_book;
         RollingVwap rolling_vwap{buffer_capacity,window_ns};
 
+        const std::stop_token stoken = stop_source.get_token();
+
         while (true) {
 
             // Check if a stop was requested first, then drain the queue (if we check after new items may have been pushed)
@@ -117,7 +182,7 @@ namespace Slipstream::Server {
                 while (true) {
 
                     // Keep going until Queue is Empty or Fails
-                    switch (ProcessMarketData(queue, rolling_vwap, l1_book,symbol)) {
+                    switch (ProcessMarketData(stoken, market_event_queue,order_queue, rolling_vwap, l1_book,symbol)) {
                         case Processed:
                             break;
                         case Empty:
@@ -130,7 +195,7 @@ namespace Slipstream::Server {
                 break;
             }
 
-            if (const auto outcome = ProcessMarketData(queue, rolling_vwap, l1_book,symbol); outcome == Failed) {
+            if (const auto outcome = ProcessMarketData(stoken, market_event_queue,order_queue, rolling_vwap, l1_book,symbol); outcome == Failed) {
                 stop_source.request_stop();
                 return EXIT_FAILURE;
             }
