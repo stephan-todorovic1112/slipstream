@@ -5,20 +5,23 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iostream>
 #include <print>
+#include <optional>
 #include <stop_token>
-#include <string>
 #include <type_traits>
 #include <variant>
 
 #include "slipstream/concurrency/spsc_queue.hpp"
+#include "slipstream/messages/gcmd.hpp"
+#include "slipstream/messages/gcoe.hpp"
 #include "slipstream/server/market_event.hpp"
 #include "slipstream/server/l1_book.hpp"
 #include "slipstream/server/rolling_vwap.hpp"
 #include "slipstream/server/vwap_constants.hpp"
 #include "slipstream/server/business_thread.hpp"
 #include "slipstream/server/scope_exit.hpp"
+#include "slipstream/server/thread_channels.hpp"
+#include "slipstream/server/strategy.hpp"
 
 namespace Slipstream::Server {
 
@@ -137,7 +140,7 @@ namespace Slipstream::Server {
             Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
             RollingVwap& rolling_vwap,
             L1Book& l1_book,
-            const std::string_view symbol,
+            const Strategy& strategy,
             std::atomic<bool>& consumer_alive)
         {
             using enum ProcessMarketDateOutcome;
@@ -148,7 +151,7 @@ namespace Slipstream::Server {
             }
 
             // Skip it if it's not the ticker we are interested in
-            if (!IsSymbolMatch(market_data.event, symbol)) {
+            if (!IsSymbolMatch(market_data.event, strategy.symbol)) {
                 return Processed;
             }
 
@@ -162,18 +165,18 @@ namespace Slipstream::Server {
 
     }
 
-    int RunBusinessHandler(
-        std::stop_source stop_source,
-        Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
-        Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
-        const std::string_view symbol,
-        const std::size_t buffer_capacity,
-        const std::int64_t window_ns,
-        std::atomic<bool>& business_alive,
-        std::atomic<bool>& network_alive
-        )
+    int RunBusinessHandler(ThreadChannels& thread_channels, const Strategy& strategy)
     {
         using enum ProcessMarketDateOutcome;
+
+        const std::int64_t window_ns = Constants::CalculateWindowNs(strategy.vwap_window_ms);
+        const std::size_t buffer_capacity = Constants::CalculateBufferCapacity(strategy.vwap_window_ms);
+
+        auto& market_event_queue = thread_channels.market_event_queue;
+        auto& order_queue = thread_channels.order_queue;
+        auto& stop_source = thread_channels.stop_source;
+        auto& business_alive = thread_channels.business_alive;
+        auto& network_alive = thread_channels.network_alive;
 
         auto on_exit = [&stop_source, &business_alive] noexcept {
             stop_source.request_stop();
@@ -195,7 +198,7 @@ namespace Slipstream::Server {
                 while (true) {
 
                     // Keep going until Queue is Empty or Fails
-                    switch (ProcessMarketData(market_event_queue,order_queue, rolling_vwap, l1_book,symbol,network_alive)) {
+                    switch (ProcessMarketData(market_event_queue,order_queue, rolling_vwap, l1_book, strategy,network_alive)) {
                         case Processed:
                             break;
                         case Empty:
@@ -207,7 +210,7 @@ namespace Slipstream::Server {
                 break;
             }
 
-            if (const auto outcome = ProcessMarketData(market_event_queue,order_queue, rolling_vwap, l1_book,symbol,network_alive); outcome == Failed) {
+            if (const auto outcome = ProcessMarketData(market_event_queue,order_queue, rolling_vwap, l1_book, strategy,network_alive); outcome == Failed) {
                 return EXIT_FAILURE;
             }
 

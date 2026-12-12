@@ -1,22 +1,19 @@
-#include "slipstream/server/network_thread.hpp"
-
-#include <poll.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <concepts>
-#include <condition_variable>
+#include <cstddef>
+#include <cstdlib>
 #include <cstdint>
 #include <expected>
-#include <future>
-#include <iostream>
 #include <optional>
+#include <poll.h>
 #include <sys/socket.h>
-#include <sys/time.h>
 #include <span>
 #include <stop_token>
-#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -25,11 +22,16 @@
 #include "slipstream/codec/frame_header.hpp"
 #include "slipstream/codec/msg_traits.hpp"
 #include "slipstream/concurrency/spsc_queue.hpp"
+#include "slipstream/messages/gcmd.hpp"
+#include "slipstream/messages/gcoe.hpp"
+#include "slipstream/messages/messages.hpp"
 #include "slipstream/net/listener.hpp"
 #include "slipstream/net/tcp_connection.hpp"
 #include "slipstream/net/tcp_error_result.hpp"
+#include "slipstream/server/network_thread.hpp"
 #include "slipstream/server/market_event.hpp"
 #include "slipstream/server/scope_exit.hpp"
+#include "slipstream/server/thread_channels.hpp"
 
 namespace Slipstream::Server {
 
@@ -82,7 +84,6 @@ namespace Slipstream::Server {
 
                     return true;
                 }
-
 
                 std::array<std::byte, Codec::DefaultCapacity> discard_buffer{};
                 const auto receive_result = connection.Receive(discard_buffer);
@@ -223,6 +224,46 @@ namespace Slipstream::Server {
             return Outcome::Open;
         }
 
+        [[nodiscard]] bool FlushOrdersAndCloseOe(
+            std::atomic<bool>& business_alive,
+            ClientConnection<>& oe_client,
+            Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue
+            )
+        {
+
+            // Drain Orders -> Check Flag -> Drain Again (if true) -> close
+            while (true)
+            {
+                const bool should_stop = !business_alive.load(std::memory_order_acquire);
+
+                switch (ProcessOrders(oe_client.connection, order_queue)) {
+                    case Outcome::Open:
+                        break;
+                    case Outcome::Failed:
+                        return false;
+                    case Outcome::PeerClosed:
+                        return true;
+                }
+
+                if (should_stop) {
+                    break;
+                }
+            }
+            // Call Shutdown with SHUT_WR to send FIN after final NewOrder's are sent, so OE Client reads
+            // all of them.
+            if (const auto shutdown_error = oe_client.connection.Shutdown(SHUT_WR); shutdown_error.has_value()) {
+                Net::print_error(shutdown_error.value());
+                return false;
+            }
+
+            // Drain the remainder of the oe_client's buffer (otherwise calling close() on non-empty
+            // socket buffer sends RST (which might cause OE Client to discard NewOrders)
+            if (const bool drain_success = DrainConnectionBuffer(oe_client.connection); !drain_success) {
+                return false;
+            }
+
+            return true;
+        }
 
     }  // namespace
 
@@ -240,17 +281,19 @@ namespace Slipstream::Server {
     }
 
     int RunNetworkHandler(
-        std::stop_source stop_source,
         const Net::Listener& md_listener,
         const Net::Listener& oe_listener,
-        Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
-        Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
-        std::atomic<bool>& business_alive,
-        std::atomic<bool>& network_alive
+        ThreadChannels& thread_channels
         )
     {
         using namespace Slipstream::Net;
         using namespace Slipstream::Codec;
+
+        auto& market_event_queue = thread_channels.market_event_queue;
+        auto& order_queue = thread_channels.order_queue;
+        auto& stop_source = thread_channels.stop_source;
+        auto& business_alive = thread_channels.business_alive;
+        auto& network_alive = thread_channels.network_alive;
 
         // Automatically sets consumer_alive -> false on all exit paths
         auto on_exit = [&stop_source, &network_alive] noexcept {
@@ -296,96 +339,69 @@ namespace Slipstream::Server {
         constexpr int time_out{0};
 
         while (true) {
-            while (poll(pfds.data(), std::size(pfds), time_out) != -1)
-            {
-                // Check the flag every time poll() wakes up, business thread failed means something went wrong
-                if (stop_source.stop_requested()) {
-                    return EXIT_FAILURE;
+
+            if (const int return_code = poll(pfds.data(), std::size(pfds), time_out); return_code == -1) {
+                // Retry on EINTR
+                if (const int error_number = errno; error_number == EINTR) {
+                    continue;
                 }
-
-                // POLLERR on one of the sockets
-                if (HasError(pfds)) {
-                    return EXIT_FAILURE;
-                }
-                const std::int64_t arrived_at_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                    std::chrono::steady_clock::now().time_since_epoch()
-                    ).count();
-
-                if (HasDataReceived(pfds, MD_CLIENT_INDEX)) {
-                    md_client_outcome = ReceiveAndDrain(stoken,md_client, market_event_queue, arrived_at_ns);
-                }
-                if (HasDataReceived(pfds, OE_CLIENT_INDEX)) {
-                    // Handle OE Data
-                    oe_client_outcome = ReceiveAndDrain(stoken,oe_client,market_event_queue, arrived_at_ns);
-                }
-
-                // If either client Failed return a failure and alert the business thread to stop
-                if (oe_client_outcome == Outcome::Failed || md_client_outcome == Outcome::Failed) {
-                    return EXIT_FAILURE;
-                }
-
-                // If OE Client closes -> Graceful shutdown
-                if (oe_client_outcome == Outcome::PeerClosed) {
-                    return EXIT_SUCCESS;
-                }
-
-                // When MD Client closes -> send all remaining NewOrders to OE before shutdown
-                if (md_client_outcome == Outcome::PeerClosed) {
-
-                    // Request Business thread to stop
-                    stop_source.request_stop();
-
-                    // Drain Orders -> Check Flag -> Drain Again (if true) -> close
-                    while (true)
-                    {
-                        const bool should_stop = !business_alive.load(std::memory_order_acquire);
-
-                        switch (ProcessOrders(oe_client.connection, order_queue)) {
-                            case Outcome::Open:
-                                break;
-                            case Outcome::Failed:
-                                return EXIT_FAILURE;
-                            case Outcome::PeerClosed:
-                                return EXIT_SUCCESS;
-                        }
-
-                        if (should_stop) {
-                            break;
-                        }
-                    }
-                    // Call Shutdown with SHUT_WR to send FIN after final NewOrder's are sent, so OE Client reads
-                    // all of them.
-                    if (const auto shutdown_error = oe_client.connection.Shutdown(SHUT_WR); shutdown_error.has_value()) {
-                        Net::print_error(shutdown_error.value());
-                        return EXIT_FAILURE;
-                    }
-
-                    // Drain the remainder of the oe_client's buffer (otherwise calling close() on non-empty
-                    // socket buffer sends RST (which might cause OE Client to discard NewOrders)
-                    if (const bool drain_success = DrainConnectionBuffer(oe_client.connection);
-                        !drain_success) {
-                        return EXIT_FAILURE;
-                    }
-
-                    return EXIT_SUCCESS;
-                }
-
-                // Send NewOrders -> OE_Client (after socket checks to avoid sending on dead socket)
-                switch (ProcessOrders(oe_client.connection, order_queue)) {
-                    case Outcome::Open:
-                        break;
-                    case Outcome::Failed:
-                        return EXIT_FAILURE;
-                    case Outcome::PeerClosed:
-                        return EXIT_SUCCESS;
-                }
+                // If poll() returns with anything other than EINTR signal to business thread to shut down.
+                return EXIT_FAILURE;
             }
 
-            if (const int error_number = errno; error_number == EINTR) {
-                continue;
+            // Check the flag every time poll() wakes up, business thread failed means something went wrong
+            if (stop_source.stop_requested()) {
+                return EXIT_FAILURE;
             }
-            // If poll() returns with anything other than EINTR signal to business thread to shut down.
-            return EXIT_FAILURE;
+
+            // POLLERR on one of the sockets
+            if (HasError(pfds)) {
+                return EXIT_FAILURE;
+            }
+
+            const std::int64_t arrived_at_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()
+                ).count();
+
+            if (HasDataReceived(pfds, MD_CLIENT_INDEX)) {
+                md_client_outcome = ReceiveAndDrain(stoken,md_client, market_event_queue, arrived_at_ns);
+            }
+            if (HasDataReceived(pfds, OE_CLIENT_INDEX)) {
+                // Handle OE Data
+                oe_client_outcome = ReceiveAndDrain(stoken,oe_client,market_event_queue, arrived_at_ns);
+            }
+
+            // If either client Failed return a failure and alert the business thread to stop
+            if (oe_client_outcome == Outcome::Failed || md_client_outcome == Outcome::Failed) {
+                return EXIT_FAILURE;
+            }
+
+            // If OE Client closes -> Graceful shutdown
+            if (oe_client_outcome == Outcome::PeerClosed) {
+                return EXIT_SUCCESS;
+            }
+
+            // When MD Client closes -> send all remaining NewOrders to OE before shutdown
+            if (md_client_outcome == Outcome::PeerClosed) {
+
+                // Request Business thread to stop
+                stop_source.request_stop();
+
+                const bool close_succeeded = FlushOrdersAndCloseOe(business_alive, oe_client,order_queue);
+                return close_succeeded ? EXIT_SUCCESS : EXIT_FAILURE;
+
+            }
+
+            // Send NewOrders -> OE_Client (after socket checks to avoid sending on dead socket)
+            switch (ProcessOrders(oe_client.connection, order_queue)) {
+                case Outcome::Open:
+                    break;
+                case Outcome::Failed:
+                    return EXIT_FAILURE;
+                case Outcome::PeerClosed:
+                    return EXIT_SUCCESS;
+            }
+
         }
 
         return EXIT_SUCCESS;
