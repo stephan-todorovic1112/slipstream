@@ -13,11 +13,16 @@ using Slipstream::Codec::FixedPointParseError;
 
 // Success Tests
 
+namespace {
+    constexpr std::size_t LargestLeftPrice =
+        Slipstream::Codec::Constants::CalcLargestLeft(Slipstream::Codec::Constants::PriceDecimalPlaces);
+
+}
+
 struct FixedPointAcceptData {
     std::string csv_format;
     std::int64_t expected_fixed_point;
 };
-
 
 class FixedPointSuccessTest : public testing::TestWithParam<FixedPointAcceptData>{};
 
@@ -46,11 +51,11 @@ INSTANTIATE_TEST_SUITE_P(FixedPointSuccessCases, FixedPointSuccessTest, testing:
     FixedPointAcceptData{.csv_format= "0", .expected_fixed_point = 0},
     FixedPointAcceptData{.csv_format= "0.00", .expected_fixed_point = 0},
     FixedPointAcceptData{
-        .csv_format= std::to_string(Slipstream::Codec::Constants::LargestLeft) + ".9999",
+        .csv_format= std::to_string(LargestLeftPrice) + ".9999",
         .expected_fixed_point = 9223372036854769999
     },
     FixedPointAcceptData{
-        .csv_format= std::to_string(Slipstream::Codec::Constants::LargestLeft),
+        .csv_format= std::to_string(LargestLeftPrice),
         .expected_fixed_point = 9223372036854760000
         }
     ));
@@ -89,11 +94,11 @@ INSTANTIATE_TEST_SUITE_P(FixedPointFailureCases, FixedPointFailureTest, testing:
     FixedPointRejectData{.csv_format= "-101.25", .expected_error = FixedPointParseError::InvalidInput},
     FixedPointRejectData{.csv_format= "+101.25", .expected_error = FixedPointParseError::InvalidInput},
     FixedPointRejectData{
-        .csv_format= std::to_string(Slipstream::Codec::Constants::LargestLeft + 1) + ".9999",
+        .csv_format= std::to_string(LargestLeftPrice + 1) + ".9999",
         .expected_error = FixedPointParseError::InvalidInput
     },
     FixedPointRejectData{
-        .csv_format= std::to_string(Slipstream::Codec::Constants::LargestLeft+ 1),
+        .csv_format= std::to_string(LargestLeftPrice + 1),
         .expected_error = FixedPointParseError::InvalidInput
     },
     FixedPointRejectData{
