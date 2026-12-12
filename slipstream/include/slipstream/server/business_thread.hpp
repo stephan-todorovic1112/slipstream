@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <stop_token>
@@ -17,7 +18,9 @@ namespace Slipstream::Server {
         Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
         std::string_view symbol,
         std::size_t buffer_capacity,
-        std::int64_t window_ns
+        std::int64_t window_ns,
+        std::atomic<bool>& business_alive,
+        std::atomic<bool>& network_alive
         );
 
 }

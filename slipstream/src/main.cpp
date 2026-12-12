@@ -1,4 +1,6 @@
 #include <CLI/CLI.hpp>
+
+#include <atomic>
 #include <cstdint>
 #include <future>
 #include <map>
@@ -89,7 +91,12 @@ int main(int argc, char* argv[]) {
     auto order_spsc = Slipstream::Concurrency::SPSCQueue<Slipstream::Messages::NewOrderBody>{};
 
     // Create a stop_source for clean exiting on either client shutdown
+    // and atomic<bool> for when MD_Client exits and all orders have been pushed to order_spsc
+    // and atomic<bool> so the business thread can know if the network thread (consumer) is still alive
+    // to handle full order_spsc case (whether to wait or exit)
     std::stop_source stop_source{};
+    std::atomic business_alive{true};
+    std::atomic network_alive{true};
 
     // Pass them to the network_thread
 
@@ -103,6 +110,8 @@ int main(int argc, char* argv[]) {
         std::cref(oe_client_listener),
         std::ref(market_event_spsc),
         std::ref(order_spsc),
+        std::ref(business_alive),
+        std::ref(network_alive)
     };
 
     // Business Thread
@@ -120,7 +129,9 @@ int main(int argc, char* argv[]) {
         std::ref(order_spsc),
         cfg.symbol,
         buffer_capacity,
-        window_ns
+        window_ns,
+        std::ref(business_alive),
+        std::ref(network_alive)
     };
 
     const int NETWORK_HANDLER_RESULT = network_handler_future.get();

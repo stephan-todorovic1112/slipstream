@@ -1,4 +1,5 @@
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstddef>
@@ -17,7 +18,7 @@
 #include "slipstream/server/rolling_vwap.hpp"
 #include "slipstream/server/vwap_constants.hpp"
 #include "slipstream/server/business_thread.hpp"
-
+#include "slipstream/server/scope_exit.hpp"
 
 namespace Slipstream::Server {
 
@@ -74,11 +75,11 @@ namespace Slipstream::Server {
         }
 
         [[nodiscard]] bool HandleMarketEvent(
-            const std::stop_token& stoken,
             const MarketEvent& event_data,
             L1Book& l1_book,
             RollingVwap& rolling_vwap,
-            Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue
+            Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
+            std::atomic<bool>& consumer_alive
             )
         {
             [[maybe_unused]] static std::uint64_t invalid_trade_aggressor_count{0};
@@ -102,13 +103,15 @@ namespace Slipstream::Server {
                         std::println("Unknown Aggressor for Trade {}", alt.trade_id);
                         return true;
                     }
-                    while (!order_queue.push(order_result.value())) {
-                        if (stoken.stop_requested()) {
-                            return false;
-                        }
+
+                    bool push_succeeded = order_queue.push(order_result.value());
+
+                    // Loop while the consumer is still alive and the push failed (full queue)
+                    while (consumer_alive.load(std::memory_order_acquire) && !push_succeeded) {
+                        push_succeeded = order_queue.push(order_result.value());
                     }
 
-                    return true;
+                    return push_succeeded;
                 }
 
                 return false;
@@ -130,12 +133,12 @@ namespace Slipstream::Server {
         };
 
         [[nodiscard]] ProcessMarketDateOutcome ProcessMarketData(
-            const std::stop_token& stoken,
             Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
             Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
             RollingVwap& rolling_vwap,
             L1Book& l1_book,
-            const std::string_view symbol)
+            const std::string_view symbol,
+            std::atomic<bool>& consumer_alive)
         {
             using enum ProcessMarketDateOutcome;
 
@@ -149,7 +152,7 @@ namespace Slipstream::Server {
                 return Processed;
             }
 
-            if (const bool succeeded  = HandleMarketEvent(stoken, market_data, l1_book,rolling_vwap,order_queue); !succeeded) {
+            if (const bool succeeded  = HandleMarketEvent(market_data, l1_book,rolling_vwap,order_queue,consumer_alive); !succeeded) {
                 return Failed; // Failure
             }
 
@@ -162,12 +165,22 @@ namespace Slipstream::Server {
     int RunBusinessHandler(
         std::stop_source stop_source,
         Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
-        [[maybe_unused]]Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
+        Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
         const std::string_view symbol,
         const std::size_t buffer_capacity,
-        const std::int64_t window_ns)
+        const std::int64_t window_ns,
+        std::atomic<bool>& business_alive,
+        std::atomic<bool>& network_alive
+        )
     {
         using enum ProcessMarketDateOutcome;
+
+        auto on_exit = [&stop_source, &business_alive] noexcept {
+            stop_source.request_stop();
+            business_alive.store(false, std::memory_order_release);
+        };
+
+        ScopeExit scope_exit_guard{on_exit};
 
         L1Book l1_book;
         RollingVwap rolling_vwap{buffer_capacity,window_ns};
@@ -182,21 +195,19 @@ namespace Slipstream::Server {
                 while (true) {
 
                     // Keep going until Queue is Empty or Fails
-                    switch (ProcessMarketData(stoken, market_event_queue,order_queue, rolling_vwap, l1_book,symbol)) {
+                    switch (ProcessMarketData(market_event_queue,order_queue, rolling_vwap, l1_book,symbol,network_alive)) {
                         case Processed:
                             break;
                         case Empty:
                             return EXIT_SUCCESS;
                         case Failed:
-                            stop_source.request_stop();
                             return EXIT_FAILURE;
                     }
                 }
                 break;
             }
 
-            if (const auto outcome = ProcessMarketData(stoken, market_event_queue,order_queue, rolling_vwap, l1_book,symbol); outcome == Failed) {
-                stop_source.request_stop();
+            if (const auto outcome = ProcessMarketData(market_event_queue,order_queue, rolling_vwap, l1_book,symbol,network_alive); outcome == Failed) {
                 return EXIT_FAILURE;
             }
 

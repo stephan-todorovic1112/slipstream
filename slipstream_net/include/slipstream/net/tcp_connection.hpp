@@ -144,8 +144,8 @@ namespace Slipstream::Net {
 
         // OE Client will use two threads to send / receive on the same socket, if sending thread encounters
         // an error, it will shutdown the socket
-        [[nodiscard]] std::optional<TcpErrorResult> Shutdown() const noexcept {
-            if (const int shutdown_result = shutdown(sock_fd_, SHUT_RDWR); shutdown_result != 0) {
+        [[nodiscard]] std::optional<TcpErrorResult> Shutdown(const int how = SHUT_RDWR) const noexcept {
+            if (const int shutdown_result = shutdown(sock_fd_, how); shutdown_result != 0) {
                 const int error_number = errno;
                 return TcpErrorResult{.step = TcpConnectionStep::Shutdown, .error_number = error_number};
             }

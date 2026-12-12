@@ -12,6 +12,8 @@
 #include <future>
 #include <iostream>
 #include <optional>
+#include <sys/socket.h>
+#include <sys/time.h>
 #include <span>
 #include <stop_token>
 #include <type_traits>
@@ -27,6 +29,7 @@
 #include "slipstream/net/tcp_connection.hpp"
 #include "slipstream/net/tcp_error_result.hpp"
 #include "slipstream/server/market_event.hpp"
+#include "slipstream/server/scope_exit.hpp"
 
 namespace Slipstream::Server {
 
@@ -42,16 +45,68 @@ namespace Slipstream::Server {
             Codec::FrameAccumulator<Capacity> accumulator;
         };
 
+        template <std::convertible_to<int>... Fds>
+        constexpr std::array<pollfd, sizeof...(Fds)> CreatePollFileDescriptors(Fds... fds) {
+            return {pollfd{.fd = static_cast<int>(fds), .events = POLLIN, .revents = 0}...};
+        }
+
+        [[nodiscard]] bool DrainConnectionBuffer(
+            const Net::TcpConnection& connection,
+            const std::chrono::milliseconds timeout = std::chrono::seconds(5)
+            )
+        {
+            auto pollfds = CreatePollFileDescriptors(connection.Get());
+            const auto deadline = std::chrono::steady_clock::now() + timeout;
+
+            while (true) {
+
+                // Past the deadline -> Return
+                const std::int64_t time_remaining_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    deadline - std::chrono::steady_clock::now()
+                    ).count();
+                if (time_remaining_ms <= 0) {
+                    break;
+                }
+                // Poll -> 0 if timed out (true) and -1 on error (false)
+                if (const int res = poll(pollfds.data(), std::size(pollfds), static_cast<int>(time_remaining_ms)); res <= 0) {
+
+                    // Error Path -> -1 and not EINTR
+                    if (res == -1) {
+                        // Retry on EINTR
+                        if (const int error_number = errno; error_number == EINTR) {
+                            continue;
+                        }
+
+                        return false;
+                    }
+
+                    return true;
+                }
+
+
+                std::array<std::byte, Codec::DefaultCapacity> discard_buffer{};
+                const auto receive_result = connection.Receive(discard_buffer);
+                if (!receive_result.has_value()) {
+                    Net::print_error(receive_result.error());
+                    return false;
+                }
+
+                // Draining is done
+                if (receive_result.value() == 0) {
+                    break;
+                }
+            }
+
+            return true;
+        }
+
         enum class Outcome : std::uint8_t {
             Open = 1,
             PeerClosed = 2,
             Failed = 3,
         };
 
-        template <std::convertible_to<int>... Fds>
-        constexpr std::array<pollfd, sizeof...(Fds)> CreatePollFileDescriptors(Fds... fds) {
-            return {pollfd{.fd = static_cast<int>(fds), .events = POLLIN, .revents = 0}...};
-        }
+
 
         [[nodiscard]] bool HasDataReceived(std::span<pollfd> pfds, const std::size_t index) {
             return pfds[index].revents & POLLIN;
@@ -138,7 +193,7 @@ namespace Slipstream::Server {
             return Outcome::Open;
         }
 
-        [[nodiscard]] Outcome ProcessNewOrder(
+        [[nodiscard]] Outcome ProcessOrders(
             Net::TcpConnection& oe_client,
             Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue)
         {
@@ -166,8 +221,9 @@ namespace Slipstream::Server {
             }
 
             return Outcome::Open;
-
         }
+
+
     }  // namespace
 
     std::expected<Net::Listener, int> InitializeListener(const char* host, const std::uint16_t port) {
@@ -188,11 +244,20 @@ namespace Slipstream::Server {
         const Net::Listener& md_listener,
         const Net::Listener& oe_listener,
         Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
-        [[maybe_unused]]Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue
+        Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
+        std::atomic<bool>& business_alive,
+        std::atomic<bool>& network_alive
         )
     {
         using namespace Slipstream::Net;
         using namespace Slipstream::Codec;
+
+        // Automatically sets consumer_alive -> false on all exit paths
+        auto on_exit = [&stop_source, &network_alive] noexcept {
+            stop_source.request_stop();
+            network_alive.store(false, std::memory_order_release);
+        };
+        ScopeExit scope_exit_guard{on_exit};
 
         // Setup MD / OE Client Connections
         auto md_accept_result = md_listener.Accept();
@@ -240,7 +305,6 @@ namespace Slipstream::Server {
 
                 // POLLERR on one of the sockets
                 if (HasError(pfds)) {
-                    stop_source.request_stop();
                     return EXIT_FAILURE;
                 }
                 const std::int64_t arrived_at_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -257,25 +321,62 @@ namespace Slipstream::Server {
 
                 // If either client Failed return a failure and alert the business thread to stop
                 if (oe_client_outcome == Outcome::Failed || md_client_outcome == Outcome::Failed) {
-                    stop_source.request_stop();
                     return EXIT_FAILURE;
                 }
 
-                // Gracefully shutdown if either client closed the connection.
-                if (oe_client_outcome == Outcome::PeerClosed || md_client_outcome == Outcome::PeerClosed) {
+                // If OE Client closes -> Graceful shutdown
+                if (oe_client_outcome == Outcome::PeerClosed) {
+                    return EXIT_SUCCESS;
+                }
+
+                // When MD Client closes -> send all remaining NewOrders to OE before shutdown
+                if (md_client_outcome == Outcome::PeerClosed) {
+
+                    // Request Business thread to stop
                     stop_source.request_stop();
+
+                    // Drain Orders -> Check Flag -> Drain Again (if true) -> close
+                    while (true)
+                    {
+                        const bool should_stop = !business_alive.load(std::memory_order_acquire);
+
+                        switch (ProcessOrders(oe_client.connection, order_queue)) {
+                            case Outcome::Open:
+                                break;
+                            case Outcome::Failed:
+                                return EXIT_FAILURE;
+                            case Outcome::PeerClosed:
+                                return EXIT_SUCCESS;
+                        }
+
+                        if (should_stop) {
+                            break;
+                        }
+                    }
+                    // Call Shutdown with SHUT_WR to send FIN after final NewOrder's are sent, so OE Client reads
+                    // all of them.
+                    if (const auto shutdown_error = oe_client.connection.Shutdown(SHUT_WR); shutdown_error.has_value()) {
+                        Net::print_error(shutdown_error.value());
+                        return EXIT_FAILURE;
+                    }
+
+                    // Drain the remainder of the oe_client's buffer (otherwise calling close() on non-empty
+                    // socket buffer sends RST (which might cause OE Client to discard NewOrders)
+                    if (const bool drain_success = DrainConnectionBuffer(oe_client.connection);
+                        !drain_success) {
+                        return EXIT_FAILURE;
+                    }
+
                     return EXIT_SUCCESS;
                 }
 
                 // Send NewOrders -> OE_Client (after socket checks to avoid sending on dead socket)
-                switch (ProcessNewOrder(oe_client.connection, order_queue)) {
+                switch (ProcessOrders(oe_client.connection, order_queue)) {
                     case Outcome::Open:
                         break;
                     case Outcome::Failed:
-                        stop_source.request_stop();
                         return EXIT_FAILURE;
                     case Outcome::PeerClosed:
-                        stop_source.request_stop();
                         return EXIT_SUCCESS;
                 }
             }
@@ -284,7 +385,6 @@ namespace Slipstream::Server {
                 continue;
             }
             // If poll() returns with anything other than EINTR signal to business thread to shut down.
-            stop_source.request_stop();
             return EXIT_FAILURE;
         }
 
