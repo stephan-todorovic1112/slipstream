@@ -1,4 +1,4 @@
-add_executable(slipstream src/main.cpp src/network_thread.cpp src/business_thread.cpp)
+add_executable(slipstream src/main.cpp src/network_thread.cpp src/business_thread.cpp src/config.cpp)
 
 add_library(slipstream_server INTERFACE)
 target_include_directories(slipstream_server INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
