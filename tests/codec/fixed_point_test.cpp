@@ -58,7 +58,7 @@ INSTANTIATE_TEST_SUITE_P(FixedPointSuccessCases, FixedPointSuccessTest, testing:
         .csv_format= std::to_string(LargestLeftPrice),
         .expected_fixed_point = 9223372036854760000
         }
-    ));
+        ));
 
 // Error Test
 
@@ -77,8 +77,6 @@ TEST_P(FixedPointFailureTest, ParseFixedPointFailure) {
     ASSERT_FALSE(result.has_value());
     ASSERT_EQ(result.error(), expected_error);
 }
-
-
 
 INSTANTIATE_TEST_SUITE_P(FixedPointFailureCases, FixedPointFailureTest, testing::Values(
     FixedPointRejectData{.csv_format= "101.12345", .expected_error = FixedPointParseError::TooManyDecimalValues},
@@ -105,5 +103,73 @@ INSTANTIATE_TEST_SUITE_P(FixedPointFailureCases, FixedPointFailureTest, testing:
         .csv_format= std::to_string(std::numeric_limits<std::int64_t>::max()) + "1",
         .expected_error = FixedPointParseError::InvalidInput
     }
+    ));
+
+
+// DecimalPlaces = 2 (for --band-bps CLI arg)
+class FixedPoint2DpSuccessTest : public testing::TestWithParam<FixedPointAcceptData>{};
+class FixedPoint2DpFailureTest : public testing::TestWithParam<FixedPointRejectData>{};
+
+TEST_P(FixedPoint2DpSuccessTest, Parse2DpFixedPointSuccess) {
+    auto [csv_format, expected_fixed_point] = GetParam();
+
+    const auto result = Slipstream::Codec::ParseFixedPoint<2>(csv_format);
+
+    // No error
+    ASSERT_TRUE(result.has_value());
+    ASSERT_EQ(result.value(), expected_fixed_point);
+}
+
+INSTANTIATE_TEST_SUITE_P(Parse2DPFixedPointSuccess, FixedPoint2DpSuccessTest, testing::Values(
+    FixedPointAcceptData{.csv_format= "25.5", .expected_fixed_point = 2550},
+    FixedPointAcceptData{.csv_format= "0.01", .expected_fixed_point = 1}
+        ));
+
+TEST_P(FixedPoint2DpFailureTest, Parse2DpFixedPointFailure) {
+    auto [csv_format, expected_error] = GetParam();
+
+    const auto result = Slipstream::Codec::ParseFixedPoint<2>(csv_format);
+
+    ASSERT_FALSE(result.has_value());
+    ASSERT_EQ(result.error(), expected_error);
+}
+
+INSTANTIATE_TEST_SUITE_P(Parse2DpFixedPointFailure, FixedPoint2DpFailureTest, testing::Values(
+    FixedPointRejectData{.csv_format= "25.555", .expected_error = FixedPointParseError::TooManyDecimalValues}
+    ));
+
+
+// DecimalPlaces = 6 (for --participation-cap CLI arg)
+class FixedPoint6DpSuccessTest : public testing::TestWithParam<FixedPointAcceptData>{};
+class FixedPoint6DpFailureTest : public testing::TestWithParam<FixedPointRejectData>{};
+
+TEST_P(FixedPoint6DpSuccessTest, Parse6DpFixedPointSuccess) {
+    auto [csv_format, expected_fixed_point] = GetParam();
+
+    const auto result = Slipstream::Codec::ParseFixedPoint<6>(csv_format);
+
+    // No error
+    ASSERT_TRUE(result.has_value());
+    ASSERT_EQ(result.value(), expected_fixed_point);
+}
+
+INSTANTIATE_TEST_SUITE_P(Parse6DPFixedPointSuccess, FixedPoint6DpSuccessTest, testing::Values(
+    FixedPointAcceptData{.csv_format= "0.15", .expected_fixed_point = 150'000},
+    FixedPointAcceptData{.csv_format= "1", .expected_fixed_point = 1'000'000},
+    FixedPointAcceptData{.csv_format= "0", .expected_fixed_point = 0},
+    FixedPointAcceptData{.csv_format= "0.000001", .expected_fixed_point = 1}
+    ));
+
+TEST_P(FixedPoint6DpFailureTest, Parse6DpFixedPointFailure) {
+    auto [csv_format, expected_error] = GetParam();
+
+    const auto result = Slipstream::Codec::ParseFixedPoint<6>(csv_format);
+
+    ASSERT_FALSE(result.has_value());
+    ASSERT_EQ(result.error(), expected_error);
+}
+
+INSTANTIATE_TEST_SUITE_P(Parse6DpFixedPointFailure, FixedPoint6DpFailureTest, testing::Values(
+    FixedPointRejectData{.csv_format= "0.1234567", .expected_error = FixedPointParseError::TooManyDecimalValues}
     ));
 

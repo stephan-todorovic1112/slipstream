@@ -9,6 +9,7 @@
 #include <thread>
 #include <utility>
 
+#include "slipstream/codec/fixed_point.hpp"
 #include "slipstream/concurrency/spsc_queue.hpp"
 #include "slipstream/messages/gcoe.hpp"
 #include "slipstream/net/listener.hpp"
@@ -27,15 +28,29 @@ namespace {
     struct Config {
         std::string symbol;
         std::int64_t max_quantity{};
-        double participation_cap{};
+        std::int64_t participation_cap{};
         std::int64_t vwap_window_ms{};
-        double band_bps{};
+        std::int64_t band_bps{};
         std::string md_host;
         std::uint16_t md_port{};
         std::string oe_host;
         std::uint16_t oe_port{};
         Transport transport{Transport::Tcp};
     };
+
+    template <std::size_t DecimalPlaces>
+    CLI::Validator FixedPoint() {
+        return CLI::Validator([](std::string& input) -> std::string {
+            auto result = Slipstream::Codec::ParseFixedPoint<DecimalPlaces>(input);
+            if (!result) {
+                return "'" + input + "' is not a valid decimal with at most " + std::to_string(DecimalPlaces) + " decimal places";
+            }
+            input = std::to_string(result.value());
+            return {};
+        },
+        "DECIMAL[" + std::to_string(DecimalPlaces) + "dp]"
+        );
+    }
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -47,12 +62,17 @@ int main(int argc, char* argv[]) {
     app.add_option("--max-quantity", cfg.max_quantity, "Ceiling on any trade")->required()->check(CLI::PositiveNumber);
     app.add_option("--participation-cap", cfg.participation_cap, "Max fraction of cumulative market volume, in [0,1]")
         ->required()
-        ->check(CLI::Range(0.0, 1.0));
+        ->transform(FixedPoint<6>())
+        ->check([](const std::string& scaled) -> std::string {
+            const auto value = std::stoll(scaled);
+            return (value >= 0 && value <= 1'000'000) ? "" : "must be in [0, 1]";
+            });
     app.add_option("--vwap-window-ms", cfg.vwap_window_ms, "Trailing rolling window length for the VWAP benchmark (ms)")
         ->required()
         ->check(CLI::Range(1L, Slipstream::Server::Constants::MaxWindowMs));
     app.add_option("--band-bps", cfg.band_bps, "Required edge in basis points before crossing (1 bp = 0.01%)")
         ->required()
+        ->transform(FixedPoint<2>())
         ->check(CLI::NonNegativeNumber);
 
     // Market Data Endpoint
