@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <limits>
 
-#include "slipstream/server/rolling_vwap.hpp"
+#include "slipstream/server/rolling_window.hpp"
 
 namespace Slipstream::Server::Constants {
 
@@ -39,7 +39,7 @@ namespace Slipstream::Server::Constants {
      *
      */
 
-    inline constexpr std::int64_t MaxWindowMs = BudgetBytes / (ExpectedSlotSize * PeakRate * Headroom) - 1;
+    inline constexpr std::int64_t MaxWindowMs = BudgetBytes / (MaxSlotSize * PeakRate * Headroom) - 1;
 
     inline constexpr std::int64_t MaxCapacity = Headroom * PeakRate * (MaxWindowMs + 1);
 

@@ -9,18 +9,21 @@
 #include "slipstream/server/market_event.hpp"
 #include "slipstream/server/l1_book.hpp"
 #include "slipstream/server/rolling_vwap.hpp"
+#include "slipstream/server/rolling_window.hpp"
+#include "slipstream/server/window_payloads.hpp"
 #include "slipstream/messages/gcmd.hpp"
 #include "test_bodies.hpp"
 
 namespace {
 
-    std::int64_t GetCurrentTimeNs() {
-        return std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()
-            ).count();
+    constexpr Slipstream::Server::QuotePayload ToPayload(const Slipstream::Messages::QuoteBody& quote) {
+        return Slipstream::Server::QuotePayload{
+            .product = (quote.bid_px * quote.bid_qty) + (quote.ask_px * quote.ask_qty),
+            .qty = (quote.bid_qty + quote.ask_qty),
+        };
     }
 
-    Slipstream::Messages::QuoteBody MakeSampleQuote() {
+    constexpr Slipstream::Messages::QuoteBody MakeSampleQuote() {
         Slipstream::Messages::QuoteBody quote{};
         quote.bid_qty = 55;
         quote.bid_px = 873700;
@@ -29,7 +32,7 @@ namespace {
         return quote;
     }
 
-    Slipstream::Messages::QuoteBody MakeSampleQuote2() {
+    constexpr Slipstream::Messages::QuoteBody MakeSampleQuote2() {
         Slipstream::Messages::QuoteBody quote{};
         quote.bid_qty = 200;
         quote.bid_px = 2484800;
@@ -38,7 +41,7 @@ namespace {
         return quote;
     }
 
-    Slipstream::Messages::QuoteBody MakeSampleQuote3() {
+    constexpr Slipstream::Messages::QuoteBody MakeSampleQuote3() {
         Slipstream::Messages::QuoteBody quote{};
         quote.bid_qty = 900;
         quote.bid_px = 341800;
@@ -47,7 +50,7 @@ namespace {
         return quote;
     }
 
-    Slipstream::Messages::QuoteBody MakeSampleQuote4() {
+    constexpr Slipstream::Messages::QuoteBody MakeSampleQuote4() {
         Slipstream::Messages::QuoteBody quote{};
         quote.bid_qty = 300;
         quote.bid_px = 541800;
@@ -56,13 +59,13 @@ namespace {
         return quote;
     }
 
-    constexpr std::int64_t ThreeSecondsNs = 30000000000;
+    constexpr std::int64_t ThreeSecondsNs = 3'000'000'000;
 
-    [[nodiscard]] std::int64_t CalcProduct(Slipstream::Messages::QuoteBody& quote) {
+    [[nodiscard]] constexpr std::int64_t CalcProduct(const Slipstream::Messages::QuoteBody& quote) {
         return (quote.bid_qty * quote.bid_px) + (quote.ask_qty * quote.ask_px);
     }
 
-    [[nodiscard]] std::int64_t CalcQty(Slipstream::Messages::QuoteBody& quote) {
+    [[nodiscard]] constexpr std::int64_t CalcQty(const Slipstream::Messages::QuoteBody& quote) {
         return (quote.bid_qty + quote.ask_qty);
     }
 
@@ -131,232 +134,266 @@ TEST(L1BookTests, ReturnsMostRecentValue) {
 }
 
 // RollingVwap Tests
-TEST(RollingVwap, EmtpyVwapReturnsNull) {
+TEST(RollingWindow, EmtpyWindowReturnsNull) {
     using namespace Slipstream::Server;
 
     constexpr std::int64_t window_ns = ThreeSecondsNs;
 
-    RollingVwap rolling_vwap{3, window_ns};
+    RollingWindow<QuotePayload> rolling_window{3, window_ns};
 
-    const std::int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()
-        ).count();
-    const auto result = rolling_vwap.GetVwap(now);
+    constexpr std::int64_t now{1};
+
+    const auto result = rolling_window.GetWindowTotal(now);
 
     ASSERT_FALSE(result.has_value());
+
+    constexpr std::size_t expected_count{0};
+    const std::size_t window_count = rolling_window.Count(now);
+    ASSERT_EQ(window_count,expected_count);
+
 }
 
-TEST(RollingVwap, SingleQuoteCorrectVwap) {
+TEST(RollingWindow, SinglQuotePayloadCorrectTotal) {
     using namespace Slipstream::Server;
     using namespace Slipstream::Messages;
     constexpr std::int64_t window_ns = ThreeSecondsNs;
 
-    RollingVwap rolling_vwap{3, window_ns};
+    RollingWindow<QuotePayload> rolling_window{3, window_ns};
 
-    QuoteBody quote = MakeSampleQuote();
+    constexpr QuoteBody quote = MakeSampleQuote();
 
-    const std::int64_t expected_vwap = ((quote.bid_qty * quote.bid_px) + (quote.ask_qty * quote.ask_px)) / (quote.bid_qty + quote.ask_qty);
+    constexpr QuotePayload expected_total{
+        .product = 91798500,
+        .qty = 105,
+    };
 
-    const std::int64_t arrived_at = GetCurrentTimeNs();
+    constexpr std::int64_t arrived_at{1};
 
-    auto insert_result = rolling_vwap.Insert(quote, arrived_at);
+    const auto insert_result = rolling_window.Insert(ToPayload(quote), arrived_at);
     ASSERT_TRUE(insert_result);
 
-    const auto result = rolling_vwap.GetVwap(arrived_at);
+    const auto result = rolling_window.GetWindowTotal(arrived_at);
 
     ASSERT_TRUE(result.has_value());
 
-    ASSERT_EQ(result.value(), expected_vwap);
+    ASSERT_EQ(result.value(), expected_total);
+
+    constexpr std::size_t expected_count{1};
+    const std::size_t window_count = rolling_window.Count(arrived_at);
+    ASSERT_EQ(window_count,expected_count);
 }
 
-TEST(RollingVwap, AllQuotesExpiredReturnsNull) {
+TEST(RollingWindow, AllQuotePayloadsExpiredReturnsNull) {
     using namespace Slipstream::Server;
     using namespace Slipstream::Messages;
 
     constexpr std::int64_t window_ns = ThreeSecondsNs;
+    RollingWindow<QuotePayload> rolling_window{3, window_ns};
 
-    RollingVwap rolling_vwap{3, window_ns};
+    constexpr QuoteBody quote1 = MakeSampleQuote();
+    constexpr std::int64_t q1_arrived_at{1};
 
-    QuoteBody quote1 = MakeSampleQuote();
-    const std::int64_t q1_arrived_at = GetCurrentTimeNs();
-    QuoteBody quote2 = MakeSampleQuote();
-    const std::int64_t q2_arrived_at = GetCurrentTimeNs();
-    QuoteBody quote3 = MakeSampleQuote();
-    const std::int64_t q3_arrived_at = GetCurrentTimeNs();
+    constexpr QuoteBody quote2 = MakeSampleQuote();
+    constexpr std::int64_t q2_arrived_at{2};
 
-    const auto insert_q1_result = rolling_vwap.Insert(quote1, q1_arrived_at);
+    constexpr QuoteBody quote3 = MakeSampleQuote();
+    constexpr std::int64_t q3_arrived_at{3};
+
+    const auto insert_q1_result = rolling_window.Insert(ToPayload(quote1), q1_arrived_at);
     ASSERT_TRUE(insert_q1_result);
 
-    const auto insert_q2_result = rolling_vwap.Insert(quote2, q2_arrived_at);
+    const auto insert_q2_result = rolling_window.Insert(ToPayload(quote2), q2_arrived_at);
     ASSERT_TRUE(insert_q2_result);
 
-    const auto insert_q3_result = rolling_vwap.Insert(quote3, q3_arrived_at);
+    const auto insert_q3_result = rolling_window.Insert(ToPayload(quote3), q3_arrived_at);
     ASSERT_TRUE(insert_q3_result);
 
-    const auto result = rolling_vwap.GetVwap(q3_arrived_at + window_ns + 1);
+    const auto result = rolling_window.GetWindowTotal(q3_arrived_at + window_ns + 1);
 
     // Everything evicted -> nullopt
     ASSERT_FALSE(result.has_value());
+
+    constexpr std::size_t expected_count{0};
+    const std::size_t window_count = rolling_window.Count(q3_arrived_at + window_ns + 1);
+    ASSERT_EQ(window_count,expected_count);
 }
 
-TEST(RollingVwap, QuoteOnBoundaryStaysIn) {
+TEST(RollingWindow, QuotePayloadOnBoundaryStaysIn) {
     using namespace Slipstream::Server;
     using namespace Slipstream::Messages;
 
     constexpr std::int64_t window_ns = ThreeSecondsNs;
+    RollingWindow<QuotePayload> rolling_window{3, window_ns};
 
-    RollingVwap rolling_vwap{3, window_ns};
+    constexpr QuoteBody quote = MakeSampleQuote();
 
-    QuoteBody quote = MakeSampleQuote();
+    constexpr QuotePayload expected_total{
+        .product = 91798500,
+        .qty = 105,
+    };
 
-    const std::int64_t expected_vwap = CalcProduct(quote) / CalcQty(quote);
-    const std::int64_t arrived_at = GetCurrentTimeNs();
+    constexpr std::int64_t arrived_at{1};
 
-    const auto insert_result = rolling_vwap.Insert(quote, arrived_at);
+    const auto insert_result = rolling_window.Insert(ToPayload(quote), arrived_at);
     ASSERT_TRUE(insert_result);
 
-    const auto result = rolling_vwap.GetVwap(arrived_at + window_ns);
+    const auto result = rolling_window.GetWindowTotal(arrived_at + window_ns);
     ASSERT_TRUE(result.has_value());
 
-    ASSERT_EQ(result.value(), expected_vwap);
+    ASSERT_EQ(result.value(), expected_total);
+
+    constexpr std::size_t expected_count{1};
+    const std::size_t window_count = rolling_window.Count(arrived_at + window_ns);
+    ASSERT_EQ(window_count,expected_count);
 
 }
 
-TEST(RollingVwap, SameTimestampsAllStay) {
+TEST(RollingWindow, SameTimestampsAllStay) {
     using namespace Slipstream::Server;
     using namespace Slipstream::Messages;
 
     constexpr std::int64_t window_ns = ThreeSecondsNs;
 
-    RollingVwap rolling_vwap{3, window_ns};
+    RollingWindow<QuotePayload> rolling_window{3, window_ns};
 
-    QuoteBody quote1 = MakeSampleQuote();
-    QuoteBody quote2 = MakeSampleQuote2();
-    QuoteBody quote3 = MakeSampleQuote3();
+    constexpr QuoteBody quote1 = MakeSampleQuote();
+    constexpr QuoteBody quote2 = MakeSampleQuote2();
+    constexpr QuoteBody quote3 = MakeSampleQuote3();
 
-    std::int64_t expected_product{0};
-    std::int64_t expected_qty{0};
-    expected_product += CalcProduct(quote1);
-    expected_qty += CalcQty(quote1);
+    constexpr QuotePayload expected_total{
+        .product = 1645263500,
+        .qty = 2455,
+    };
 
-    expected_product += CalcProduct(quote2);
-    expected_qty += CalcQty(quote2);
+    constexpr std::int64_t arrived_at{1};
 
-    expected_product += CalcProduct(quote3);
-    expected_qty += CalcQty(quote3);
-
-    const std::int64_t expected_vwap = expected_product / expected_qty;
-
-    const std::int64_t arrived_at = GetCurrentTimeNs();
-
-    const auto insert_1_result = rolling_vwap.Insert(quote1, arrived_at);
+    const auto insert_1_result = rolling_window.Insert(ToPayload(quote1), arrived_at);
     ASSERT_TRUE(insert_1_result);
 
-    const auto insert_2_result = rolling_vwap.Insert(quote2, arrived_at);
+    const auto insert_2_result = rolling_window.Insert(ToPayload(quote2), arrived_at);
     ASSERT_TRUE(insert_2_result);
 
-    const auto insert_3_result = rolling_vwap.Insert(quote3, arrived_at);
+    const auto insert_3_result = rolling_window.Insert(ToPayload(quote3), arrived_at);
     ASSERT_TRUE(insert_3_result);
 
-    const auto result = rolling_vwap.GetVwap(arrived_at + window_ns);
+    const auto result = rolling_window.GetWindowTotal(arrived_at + window_ns);
     ASSERT_TRUE(result.has_value());
 
-    ASSERT_EQ(result.value(), expected_vwap);
+    ASSERT_EQ(result.value(), expected_total);
+
+    constexpr std::size_t expected_count{3};
+    const std::size_t window_count = rolling_window.Count(arrived_at + window_ns);
+    ASSERT_EQ(window_count,expected_count);
 
 }
 
-TEST(RollingVwap, WrapAroundEvictionWorks) {
+TEST(RollingWindow, WrapAroundEvictionWorks) {
     using namespace Slipstream::Server;
     using namespace Slipstream::Messages;
 
     constexpr std::int64_t window_ns = ThreeSecondsNs;
 
-    RollingVwap rolling_vwap{3, window_ns};
+    RollingWindow<QuotePayload> rolling_window{3, window_ns};
 
-    QuoteBody quote1 = MakeSampleQuote();
-    QuoteBody quote2 = MakeSampleQuote2();
-    QuoteBody quote3 = MakeSampleQuote3();
-    QuoteBody quote4 = MakeSampleQuote4();
+    constexpr QuoteBody quote1 = MakeSampleQuote();
+    constexpr QuoteBody quote2 = MakeSampleQuote2();
+    constexpr QuoteBody quote3 = MakeSampleQuote3();
+    constexpr QuoteBody quote4 = MakeSampleQuote4();
 
-    const std::int64_t arrived_at = GetCurrentTimeNs();
+    constexpr std::int64_t arrived_at{1};
 
-    const auto result1 = rolling_vwap.Insert(quote1, arrived_at );
+    const auto result1 = rolling_window.Insert(ToPayload(quote1), arrived_at );
     ASSERT_TRUE(result1);
 
-    const auto result2 = rolling_vwap.Insert(quote2, arrived_at + 1);
+    const auto result2 = rolling_window.Insert(ToPayload(quote2), arrived_at + 1);
     ASSERT_TRUE(result2);
 
-    const auto result3 = rolling_vwap.Insert(quote3, arrived_at + 2);
+    const auto result3 = rolling_window.Insert(ToPayload(quote3), arrived_at + 2);
     ASSERT_TRUE(result3);
 
-    const auto result4 = rolling_vwap.Insert(quote4, arrived_at + window_ns + 1);
+    const auto result4 = rolling_window.Insert(ToPayload(quote4), arrived_at + window_ns + 1);
     ASSERT_TRUE(result4);
 
     // Evict Quote 1
-    std::int64_t expected_product = CalcProduct(quote2) + CalcProduct(quote3) + CalcProduct(quote4);
-    std::int64_t expected_qty = CalcQty(quote2) + CalcQty(quote3) + CalcQty(quote4);
-
-    std::int64_t expected_vwap = expected_product / expected_qty;
+    constexpr QuotePayload expected_total_1{
+        .product = 2528906000,
+        .qty = 4150,
+    };
 
     // Get the result such that only the first one expired
-    const auto vwap_result = rolling_vwap.GetVwap(arrived_at + window_ns + 1);
+    const auto window_total = rolling_window.GetWindowTotal(arrived_at + window_ns + 1);
 
-    ASSERT_TRUE(vwap_result.has_value());
-    ASSERT_EQ(vwap_result.value(), expected_vwap);
+    ASSERT_TRUE(window_total.has_value());
+    ASSERT_EQ(window_total.value(), expected_total_1);
+
+    constexpr std::size_t expected_count_1{3};
+    const std::size_t window_count_1 = rolling_window.Count(arrived_at + window_ns + 1);
+    ASSERT_EQ(window_count_1,expected_count_1);
 
     // Evict All but Quote 4
-    std::int64_t expected_product_2 = CalcProduct(quote4);
-    std::int64_t expected_qty_2 = CalcQty(quote4);
+    constexpr QuotePayload expected_total_2{
+        .product = 975441000,
+        .qty = 1800,
+    };
 
-    std::int64_t expected_vwap_2 = expected_product_2 / expected_qty_2;
-    const auto vwap_result_2 = rolling_vwap.GetVwap(arrived_at + 2 + window_ns + 1);
+    const auto window_total_2 = rolling_window.GetWindowTotal(arrived_at + 2 + window_ns + 1);
 
-    ASSERT_TRUE(vwap_result_2.has_value());
-    ASSERT_EQ(vwap_result_2.value(), expected_vwap_2);
+    ASSERT_TRUE(window_total_2.has_value());
+    ASSERT_EQ(window_total_2.value(), expected_total_2);
+
+    constexpr std::size_t expected_count_2{1};
+    const std::size_t window_count_2 = rolling_window.Count(arrived_at + 2 + window_ns + 1);
+    ASSERT_EQ(window_count_2,expected_count_2);
 
 }
 
-TEST(RollingVwap, FullBufferReturnsFalse) {
+TEST(RollingWindow, FullBufferReturnsFalse) {
     using namespace Slipstream::Server;
     using namespace Slipstream::Messages;
 
     constexpr std::int64_t window_ns = ThreeSecondsNs;
 
-    RollingVwap rolling_vwap{3, window_ns};
+    RollingWindow<QuotePayload> rolling_window{3, window_ns};
 
-    QuoteBody quote1 = MakeSampleQuote();
-    QuoteBody quote2 = MakeSampleQuote2();
-    QuoteBody quote3 = MakeSampleQuote3();
-    QuoteBody quote4 = MakeSampleQuote4();
+    constexpr QuoteBody quote1 = MakeSampleQuote();
+    constexpr QuoteBody quote2 = MakeSampleQuote2();
+    constexpr QuoteBody quote3 = MakeSampleQuote3();
+    constexpr QuoteBody quote4 = MakeSampleQuote4();
 
-    const std::int64_t arrived_at = GetCurrentTimeNs();
+    constexpr std::int64_t arrived_at{1};
 
-    const auto result1 = rolling_vwap.Insert(quote1, arrived_at );
+    const auto result1 = rolling_window.Insert(ToPayload(quote1), arrived_at );
     ASSERT_TRUE(result1);
 
-    const auto result2 = rolling_vwap.Insert(quote2, arrived_at + 1);
+    const auto result2 = rolling_window.Insert(ToPayload(quote2), arrived_at + 1);
     ASSERT_TRUE(result2);
 
-    const auto result3 = rolling_vwap.Insert(quote3, arrived_at + 2);
+    const auto result3 = rolling_window.Insert(ToPayload(quote3), arrived_at + 2);
     ASSERT_TRUE(result3);
 
     // Insert within the window
-    const auto result4 = rolling_vwap.Insert(quote4, arrived_at  + 4);
+    const auto result4 = rolling_window.Insert(ToPayload(quote4), arrived_at + 4);
     ASSERT_FALSE(result4);
 
     // Evict Quote 1
-    std::int64_t expected_product =  CalcProduct(quote1) + CalcProduct(quote2) + CalcProduct(quote3);
-    std::int64_t expected_qty = CalcQty(quote1) + CalcQty(quote2) + CalcQty(quote3);
-    std::int64_t expected_vwap = expected_product / expected_qty;
+    constexpr QuotePayload expected_total_2{
+        .product = 1645263500,
+        .qty = 2455,
+    };
 
     // Vwap result should be first three
-    const auto vwap_result = rolling_vwap.GetVwap(arrived_at + window_ns);
+    const auto window_total = rolling_window.GetWindowTotal(arrived_at + window_ns);
 
-    ASSERT_TRUE(vwap_result.has_value());
-    ASSERT_EQ(vwap_result.value(), expected_vwap);
+    ASSERT_TRUE(window_total.has_value());
+    ASSERT_EQ(window_total.value(), expected_total_2);
+
+    constexpr std::size_t expected_count{3};
+    const std::size_t window_count = rolling_window.Count(arrived_at + window_ns);
+    ASSERT_EQ(window_count,expected_count);
 
 }
 
+// Symbol Tests
 TEST(SymbolTests, SameSymbolMarketDataMatches) {
     using namespace Slipstream::Server;
     using namespace Slipstream::Messages;

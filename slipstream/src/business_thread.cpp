@@ -17,6 +17,10 @@
 #include "slipstream/server/market_event.hpp"
 #include "slipstream/server/l1_book.hpp"
 #include "slipstream/server/rolling_vwap.hpp"
+
+#include "slipstream/server/window_payloads.hpp"
+#include "slipstream/server/rolling_window.hpp"
+
 #include "slipstream/server/vwap_constants.hpp"
 #include "slipstream/server/business_thread.hpp"
 #include "slipstream/server/scope_exit.hpp"
@@ -34,12 +38,20 @@ namespace Slipstream::Server {
         }
 
         // Bid / Ask price and quantity must be > 0 and <= Max
-        [[nodiscard]] bool IsQuoteValid(const Messages::QuoteBody quote) {
+        [[nodiscard]] bool IsQuoteValid(const Messages::QuoteBody& quote) {
             return quote.bid_px > 0 && quote.ask_px > 0
                     && quote.bid_px <= Constants::MaxPrice && quote.ask_px <= Constants::MaxPrice
                     && quote.bid_qty > 0 && quote.ask_qty > 0
                     && quote.bid_qty <= Constants::MaxQuantity && quote.ask_qty <= Constants::MaxQuantity;
         }
+
+        // Price / Qty must be > 0 and <= Max
+        [[nodiscard]] bool IsTradeValid(const Messages::TradeBody& trade) {
+            return trade.px > 0 && trade.px <= Constants::MaxPrice
+                    && trade.qty >0 && trade.qty <= Constants::MaxQuantity;
+        }
+
+
 
         [[nodiscard]] std::optional<Messages::Side> MapAggressorToSide(Messages::Aggressor aggressor) {
             using namespace Messages;
@@ -89,16 +101,21 @@ namespace Slipstream::Server {
             return std::visit([&](const auto& alt) -> bool  {
                 using TEvent = std::remove_cvref_t<decltype(alt)>;
                 if constexpr (std::is_same_v<TEvent, Messages::QuoteBody>) {
-                    if (IsQuoteValid(alt)) {
-                        l1_book.Update(alt);
-                        auto insert_result = rolling_vwap.Insert(alt,event_data.arrived_at_ns);
-                        return insert_result;
-                    }
                     // Invalid Quote dropped
+                    if (!IsQuoteValid(alt)) {
+                        return true;
+                    }
+                    l1_book.Update(alt);
+                    auto insert_result = rolling_vwap.Insert(alt,event_data.arrived_at_ns);
+                    return insert_result;
+
                     return true;
 
                 } else if constexpr (std::is_same_v<TEvent, Messages::TradeBody>) {
-
+                    // Invalid Trade dropped
+                    if (!IsTradeValid(alt)) {
+                        return true;
+                    }
                     const auto order_result = CreateNewOrder(alt);
                     if (!order_result.has_value()) {
                         // Unknown Aggressor ?? Print?
