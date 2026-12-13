@@ -44,7 +44,7 @@ namespace Slipstream::Server {
         app.add_option("--max-quantity", cfg.strategy.max_quantity, "Ceiling on any trade")->required()->check(CLI::PositiveNumber);
         app.add_option("--participation-cap", cfg.strategy.participation_cap, "Max fraction of cumulative market volume, in [0,1]")
             ->required()
-            ->transform(FixedPoint<6>())
+            ->transform(FixedPoint<Strategy::CapDecimalPlaces>())
             ->check([](const std::string& scaled) -> std::string {
                 const auto value = std::stoll(scaled);
                 return (value >= 0 && value <= MaxFixedPointParticipationCap) ? "" : "must be in [0, 1]";
@@ -54,7 +54,7 @@ namespace Slipstream::Server {
             ->check(CLI::Range(1L, Constants::MaxWindowMs));
         app.add_option("--band-bps", cfg.strategy.band_bps, "Required edge in basis points before crossing (1 bp = 0.01%)")
             ->required()
-            ->transform(FixedPoint<2>())
+            ->transform(FixedPoint<Strategy::BandDecimalPlaces>())
             ->check(CLI::NonNegativeNumber);
 
         // Market Data Endpoint

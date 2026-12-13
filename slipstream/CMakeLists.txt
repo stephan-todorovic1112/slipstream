@@ -1,8 +1,14 @@
-add_executable(slipstream src/main.cpp src/network_thread.cpp src/business_thread.cpp src/config.cpp)
+add_executable(slipstream
+        src/main.cpp
+        src/network_thread.cpp
+        src/business_thread.cpp
+        src/config.cpp
+)
 
-add_library(slipstream_server INTERFACE)
-target_include_directories(slipstream_server INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(slipstream_server INTERFACE slipstream_codec)
+add_library(slipstream_server STATIC src/decision_engine.cpp)
+target_include_directories(slipstream_server PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(slipstream_server PUBLIC slipstream_codec)
+target_link_libraries(slipstream_server PRIVATE slipstream_options)
 
 target_link_libraries(
         slipstream

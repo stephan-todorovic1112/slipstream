@@ -107,5 +107,7 @@ namespace Slipstream::Server {
             return count == 0;
         }
 
+        [[nodiscard]] std::int64_t GetWindowNs() const noexcept { return window_ns; }
+
     };
 }

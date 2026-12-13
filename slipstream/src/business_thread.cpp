@@ -26,6 +26,7 @@
 #include "slipstream/server/scope_exit.hpp"
 #include "slipstream/server/thread_channels.hpp"
 #include "slipstream/server/strategy.hpp"
+#include "slipstream/server/decision_engine.hpp"
 
 namespace Slipstream::Server {
 
@@ -51,8 +52,6 @@ namespace Slipstream::Server {
                     && trade.qty >0 && trade.qty <= Constants::MaxQuantity;
         }
 
-
-
         [[nodiscard]] std::optional<Messages::Side> MapAggressorToSide(Messages::Aggressor aggressor) {
             using namespace Messages;
             switch (aggressor) {
@@ -66,23 +65,23 @@ namespace Slipstream::Server {
             }
         }
 
-        [[nodiscard]] std::optional<Messages::NewOrderBody> CreateNewOrder(const Messages::TradeBody& trade) {
+        [[nodiscard]] Messages::NewOrderBody CreateNewOrder(
+            const Strategy& strategy,
+            const Messages::TradeBody& trade,
+            const Messages::Side side,
+            const std::int64_t arrived_at_ns,
+            EngineState& engine_state)
+        {
             using namespace Slipstream::Messages;
 
-            const auto mapped_side = MapAggressorToSide(trade.aggressor);
-            if (!mapped_side.has_value()) {
-                return std::nullopt;
-            }
-
-            static std::uint64_t counter{0};
             NewOrderBody new_order_body{};
 
-            new_order_body.client_order_id = ++counter;
+            new_order_body.client_order_id = ++engine_state.client_order_id_counter;
             std::memcpy(&new_order_body.symbol, &trade.symbol, strnlen(trade.symbol, sizeof(trade.symbol)));
-            new_order_body.status =  OrderStatus::Accepted;
+            new_order_body.status =  DecideOrderStatus(strategy, trade, engine_state, arrived_at_ns);
             new_order_body.ts_ns = GetCurrentTimeNs();
             new_order_body.trade_id = trade.trade_id;
-            new_order_body.side = mapped_side.value();
+            new_order_body.side = side;
             new_order_body.qty = trade.qty;
             new_order_body.limit_px = trade.px;
 
@@ -90,45 +89,63 @@ namespace Slipstream::Server {
         }
 
         [[nodiscard]] bool HandleMarketEvent(
-            const MarketEvent& event_data,
-            L1Book& l1_book,
-            RollingVwap& rolling_vwap,
-            Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
-            std::atomic<bool>& consumer_alive
-            )
+            ThreadChannels& thread_channels,
+            const Strategy& strategy,
+            EngineState& engine_state,
+            const MarketEvent& event_data)
         {
-            [[maybe_unused]] static std::uint64_t invalid_trade_aggressor_count{0};
+
+            const std::int64_t arrived_at_ns = event_data.arrived_at_ns;
+
             return std::visit([&](const auto& alt) -> bool  {
                 using TEvent = std::remove_cvref_t<decltype(alt)>;
                 if constexpr (std::is_same_v<TEvent, Messages::QuoteBody>) {
+
                     // Invalid Quote dropped
                     if (!IsQuoteValid(alt)) {
                         return true;
                     }
-                    l1_book.Update(alt);
-                    auto insert_result = rolling_vwap.Insert(alt,event_data.arrived_at_ns);
-                    return insert_result;
 
-                    return true;
+                    if (engine_state.is_first_quote) {
+                        engine_state.is_first_quote = false;
+                        engine_state.first_quote_arrived_at_ns = arrived_at_ns;
+                    }
+
+                    // Full window has elapsed when we have exceeded first quote arrival time + window_ms
+                    if (!engine_state.has_full_window_elapsed) {
+                        engine_state.has_full_window_elapsed =
+                            arrived_at_ns - engine_state.first_quote_arrived_at_ns >= engine_state.window_ns;
+                    }
+
+                    engine_state.l1_book.Update(alt);
+                    auto insert_result = engine_state.rolling_vwap.Insert(alt,arrived_at_ns);
+                    return insert_result;
 
                 } else if constexpr (std::is_same_v<TEvent, Messages::TradeBody>) {
                     // Invalid Trade dropped
                     if (!IsTradeValid(alt)) {
                         return true;
                     }
-                    const auto order_result = CreateNewOrder(alt);
-                    if (!order_result.has_value()) {
-                        // Unknown Aggressor ?? Print?
-                        ++invalid_trade_aggressor_count;
+
+                    if (const bool inserted = engine_state.trade_window.Insert({alt.qty} ,arrived_at_ns); !inserted) {
+                        return false;
+                    }
+
+                    // For invalid Aggressor don't generate NewOrder but keep in window.
+                    const auto mapped_side = MapAggressorToSide(alt.aggressor);
+                    if (!mapped_side.has_value()) {
+                        ++engine_state.invalid_trade_aggressor_count;
                         std::println("Unknown Aggressor for Trade {}", alt.trade_id);
                         return true;
                     }
 
-                    bool push_succeeded = order_queue.push(order_result.value());
+                    const auto order = CreateNewOrder(strategy, alt, mapped_side.value(), arrived_at_ns, engine_state);
 
                     // Loop while the consumer is still alive and the push failed (full queue)
-                    while (consumer_alive.load(std::memory_order_acquire) && !push_succeeded) {
-                        push_succeeded = order_queue.push(order_result.value());
+                    bool push_succeeded = thread_channels.order_queue.push(order);
+
+                    while (thread_channels.network_alive.load(std::memory_order_acquire) && !push_succeeded) {
+                        push_succeeded = thread_channels.order_queue.push(order);
                     }
 
                     return push_succeeded;
@@ -153,17 +170,14 @@ namespace Slipstream::Server {
         };
 
         [[nodiscard]] ProcessMarketDateOutcome ProcessMarketData(
-            Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
-            Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue,
-            RollingVwap& rolling_vwap,
-            L1Book& l1_book,
+            ThreadChannels& thread_channels,
             const Strategy& strategy,
-            std::atomic<bool>& consumer_alive)
+            EngineState& engine_state)
         {
             using enum ProcessMarketDateOutcome;
 
             MarketEvent market_data;
-            if (!market_event_queue.pop(market_data)) {
+            if (!thread_channels.market_event_queue.pop(market_data)) {
                 return Empty;
             }
 
@@ -172,13 +186,16 @@ namespace Slipstream::Server {
                 return Processed;
             }
 
-            if (const bool succeeded  = HandleMarketEvent(market_data, l1_book,rolling_vwap,order_queue,consumer_alive); !succeeded) {
+            if (const bool succeeded = HandleMarketEvent(thread_channels, strategy ,engine_state,market_data); !succeeded)
+            {
                 return Failed; // Failure
             }
 
-            TempPrinter(rolling_vwap, market_data.arrived_at_ns);
+            TempPrinter(engine_state.rolling_vwap, market_data.arrived_at_ns);
             return Processed;
         }
+
+
 
     }
 
@@ -189,11 +206,8 @@ namespace Slipstream::Server {
         const std::int64_t window_ns = Constants::CalculateWindowNs(strategy.vwap_window_ms);
         const std::size_t buffer_capacity = Constants::CalculateBufferCapacity(strategy.vwap_window_ms);
 
-        auto& market_event_queue = thread_channels.market_event_queue;
-        auto& order_queue = thread_channels.order_queue;
         auto& stop_source = thread_channels.stop_source;
         auto& business_alive = thread_channels.business_alive;
-        auto& network_alive = thread_channels.network_alive;
 
         auto on_exit = [&stop_source, &business_alive] noexcept {
             stop_source.request_stop();
@@ -202,8 +216,12 @@ namespace Slipstream::Server {
 
         ScopeExit scope_exit_guard{on_exit};
 
-        L1Book l1_book;
-        RollingVwap rolling_vwap{buffer_capacity,window_ns};
+        EngineState engine_state{
+            .rolling_vwap = RollingVwap{buffer_capacity,window_ns},
+            .trade_window = RollingWindow<TradePayload>{buffer_capacity,window_ns},
+            .l1_book = L1Book{},
+            .window_ns = window_ns,
+        };
 
         const std::stop_token stoken = stop_source.get_token();
 
@@ -215,7 +233,8 @@ namespace Slipstream::Server {
                 while (true) {
 
                     // Keep going until Queue is Empty or Fails
-                    switch (ProcessMarketData(market_event_queue,order_queue, rolling_vwap, l1_book, strategy,network_alive)) {
+                    switch (ProcessMarketData(thread_channels, strategy, engine_state))
+                    {
                         case Processed:
                             break;
                         case Empty:
@@ -227,7 +246,8 @@ namespace Slipstream::Server {
                 break;
             }
 
-            if (const auto outcome = ProcessMarketData(market_event_queue,order_queue, rolling_vwap, l1_book, strategy,network_alive); outcome == Failed) {
+            if (const auto outcome = ProcessMarketData(thread_channels, strategy, engine_state); outcome == Failed)
+            {
                 return EXIT_FAILURE;
             }
 

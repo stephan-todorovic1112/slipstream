@@ -51,6 +51,17 @@ namespace Slipstream::Server {
             return quote_payload.product / quote_payload.qty;
         }
 
+        [[nodiscard]] std::optional<std::int64_t> GetTotalQty(const std::int64_t now_ns) {
+            const auto result = window.GetWindowTotal(now_ns);
+            if (!result.has_value()) {
+                return std::nullopt;
+            }
+
+            const auto& quote_payload = result.value();
+
+            return quote_payload.qty;
+        }
+
         [[nodiscard]] bool IsFull() const noexcept {
             return window.IsFull();
         }
@@ -58,6 +69,8 @@ namespace Slipstream::Server {
         [[nodiscard]] bool IsEmpty() const noexcept {
             return  window.IsEmpty();
         }
+
+        [[nodiscard]] std::int64_t GetWindowNs() const noexcept { return window.GetWindowNs(); }
 
     };
 }

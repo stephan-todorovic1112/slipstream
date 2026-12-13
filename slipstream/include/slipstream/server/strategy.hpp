@@ -11,6 +11,10 @@ namespace Slipstream::Server {
         std::int64_t participation_cap{};
         std::int64_t vwap_window_ms{};
         std::int64_t band_bps{};
+        static constexpr std::int64_t BandScale = 1'000'000;
+        static constexpr std::int64_t CapScale = 1'000'000;
+        static constexpr std::int64_t BandDecimalPlaces = 2;
+        static constexpr std::int64_t CapDecimalPlaces = 6;
     };
 
 }
