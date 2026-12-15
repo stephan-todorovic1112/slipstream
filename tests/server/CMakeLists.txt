@@ -1,6 +1,7 @@
 add_executable(
         server_tests
         server_test.cpp
+        decision_engine_test.cpp
 )
 
 target_link_libraries(
