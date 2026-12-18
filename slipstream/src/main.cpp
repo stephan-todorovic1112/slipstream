@@ -9,6 +9,7 @@
 #include "slipstream/server/business_thread.hpp"
 #include "slipstream/server/config.hpp"
 #include "slipstream/server/network_thread.hpp"
+#include "slipstream/server/session_stats.hpp"
 #include "slipstream/server/thread_channels.hpp"
 
 int main(int argc, char* argv[]) {
@@ -47,6 +48,7 @@ int main(int argc, char* argv[]) {
                                 std::cref(oe_client_listener), std::ref(thread_channels)};
 
     // Business Thread
+    Slipstream::Server::SessionStats session_stats{};
 
     std::packaged_task business_handler(Slipstream::Server::RunBusinessHandler);
     std::future<int> business_handler_future = business_handler.get_future();
@@ -55,6 +57,7 @@ int main(int argc, char* argv[]) {
         std::move(business_handler),
         std::ref(thread_channels),
         std::cref(cfg.strategy),
+        std::ref(session_stats)
     };
 
     const int NETWORK_HANDLER_RESULT = network_handler_future.get();

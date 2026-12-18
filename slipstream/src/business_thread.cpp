@@ -17,16 +17,15 @@
 #include "slipstream/server/market_event.hpp"
 #include "slipstream/server/l1_book.hpp"
 #include "slipstream/server/rolling_vwap.hpp"
-
 #include "slipstream/server/window_payloads.hpp"
 #include "slipstream/server/rolling_window.hpp"
-
 #include "slipstream/server/vwap_constants.hpp"
 #include "slipstream/server/business_thread.hpp"
 #include "slipstream/server/scope_exit.hpp"
 #include "slipstream/server/thread_channels.hpp"
 #include "slipstream/server/strategy.hpp"
 #include "slipstream/server/decision_engine.hpp"
+#include "slipstream/server/session_stats.hpp"
 
 namespace Slipstream::Server {
 
@@ -52,7 +51,7 @@ namespace Slipstream::Server {
                     && trade.qty >0 && trade.qty <= Constants::MaxQuantity;
         }
 
-        [[nodiscard]] std::optional<Messages::Side> MapAggressorToSide(Messages::Aggressor aggressor) {
+        [[nodiscard]] std::optional<Messages::Side> MapAggressorToSide(const Messages::Aggressor aggressor) {
             using namespace Messages;
             switch (aggressor) {
                 case Aggressor::Buyer:
@@ -92,6 +91,7 @@ namespace Slipstream::Server {
             ThreadChannels& thread_channels,
             const Strategy& strategy,
             EngineState& engine_state,
+            SessionStats& session_stats,
             const MarketEvent& event_data)
         {
 
@@ -117,6 +117,10 @@ namespace Slipstream::Server {
                             arrived_at_ns - engine_state.first_quote_arrived_at_ns >= engine_state.window_ns;
                     }
 
+                    if (const bool update_succeeded = UpdateQuoteStats(session_stats, alt); !update_succeeded) {
+                        return false;
+                    }
+
                     engine_state.l1_book.Update(alt);
                     auto insert_result = engine_state.rolling_vwap.Insert(alt,arrived_at_ns);
                     return insert_result;
@@ -134,12 +138,15 @@ namespace Slipstream::Server {
                     // For invalid Aggressor don't generate NewOrder but keep in window.
                     const auto mapped_side = MapAggressorToSide(alt.aggressor);
                     if (!mapped_side.has_value()) {
-                        ++engine_state.invalid_trade_aggressor_count;
-                        std::println("Unknown Aggressor for Trade {}", alt.trade_id);
+                        HandleUnknownAggressor(session_stats);
                         return true;
                     }
 
                     const auto order = CreateNewOrder(strategy, alt, mapped_side.value(), arrived_at_ns, engine_state);
+
+                    if (const bool update_succeeded = UpdateTradeStats(session_stats, order); !update_succeeded) {
+                        return false;
+                    }
 
                     // Loop while the consumer is still alive and the push failed (full queue)
                     bool push_succeeded = thread_channels.order_queue.push(order);
@@ -172,7 +179,8 @@ namespace Slipstream::Server {
         [[nodiscard]] ProcessMarketDateOutcome ProcessMarketData(
             ThreadChannels& thread_channels,
             const Strategy& strategy,
-            EngineState& engine_state)
+            EngineState& engine_state,
+            SessionStats& session_stats)
         {
             using enum ProcessMarketDateOutcome;
 
@@ -186,7 +194,7 @@ namespace Slipstream::Server {
                 return Processed;
             }
 
-            if (const bool succeeded = HandleMarketEvent(thread_channels, strategy ,engine_state,market_data); !succeeded)
+            if (const bool succeeded = HandleMarketEvent(thread_channels, strategy ,engine_state,session_stats, market_data); !succeeded)
             {
                 return Failed; // Failure
             }
@@ -196,10 +204,9 @@ namespace Slipstream::Server {
         }
 
 
-
     }
 
-    int RunBusinessHandler(ThreadChannels& thread_channels, const Strategy& strategy)
+    int RunBusinessHandler(ThreadChannels& thread_channels, const Strategy& strategy, SessionStats& session_stats)
     {
         using enum ProcessMarketDateOutcome;
 
@@ -233,7 +240,7 @@ namespace Slipstream::Server {
                 while (true) {
 
                     // Keep going until Queue is Empty or Fails
-                    switch (ProcessMarketData(thread_channels, strategy, engine_state))
+                    switch (ProcessMarketData(thread_channels, strategy, engine_state, session_stats))
                     {
                         case Processed:
                             break;
@@ -246,7 +253,7 @@ namespace Slipstream::Server {
                 break;
             }
 
-            if (const auto outcome = ProcessMarketData(thread_channels, strategy, engine_state); outcome == Failed)
+            if (const auto outcome = ProcessMarketData(thread_channels, strategy, engine_state, session_stats); outcome == Failed)
             {
                 return EXIT_FAILURE;
             }

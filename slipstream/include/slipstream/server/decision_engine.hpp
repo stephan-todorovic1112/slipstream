@@ -22,7 +22,6 @@ namespace Slipstream::Server {
         L1Book l1_book;
         const std::int64_t window_ns;
         std::uint64_t client_order_id_counter{0};
-        std::uint64_t invalid_trade_aggressor_count{0};
         std::int64_t first_quote_arrived_at_ns{0};
         bool has_full_window_elapsed{false};
         bool is_first_quote{true};
