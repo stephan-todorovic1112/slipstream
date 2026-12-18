@@ -23,6 +23,8 @@ namespace Slipstream::Server {
         std::uint64_t accepted_count{0};
         std::uint64_t rejected_count{0};
         std::uint64_t unknown_side_count{0};
+
+        bool operator==(const SessionStats&) const = default;
     };
 
     [[nodiscard]] bool CheckedAdd(
