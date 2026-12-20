@@ -1,5 +1,6 @@
 
 #include <atomic>
+#include <cassert>
 #include <chrono>
 #include <cstdlib>
 #include <cstddef>
@@ -146,6 +147,17 @@ namespace Slipstream::Server {
                         return false;
                     }
 
+                    // Take a snapshot for execution report participation cap
+                    if (const auto window_quoted_qty = engine_state.rolling_vwap.GetTotalQty(arrived_at_ns); window_quoted_qty.has_value()) {
+                        session_stats.window_quoted_qty = window_quoted_qty.value();
+                    } else {
+                        session_stats.window_quoted_qty = 0;
+                    }
+
+                    const auto window_traded_qty = engine_state.trade_window.GetWindowTotal(arrived_at_ns);
+                    assert(window_traded_qty.has_value());
+                    session_stats.window_traded_qty = window_traded_qty.value().qty;
+
                     // For invalid Aggressor don't generate NewOrder but keep in window.
                     const auto mapped_side = MapAggressorToSide(alt.aggressor);
                     if (!mapped_side.has_value()) {
@@ -171,14 +183,6 @@ namespace Slipstream::Server {
 
                 return false;
             }, event_data.event);
-        }
-
-        void TempPrinter(RollingVwap& rolling_vwap , std::int64_t arrival_time) {
-            if (const auto& vwap = rolling_vwap.GetVwap(arrival_time); vwap.has_value()) {
-                std::println("Time {} : VWAP {}", arrival_time, vwap.value());
-            } else {
-                std::println("Time {} : VWAP: N/A", arrival_time);
-            }
         }
 
         enum class ProcessMarketDateOutcome : std::uint8_t {\
@@ -210,7 +214,6 @@ namespace Slipstream::Server {
                 return Failed; // Failure
             }
 
-            TempPrinter(engine_state.rolling_vwap, market_data.arrived_at_ns);
             return Processed;
         }
 

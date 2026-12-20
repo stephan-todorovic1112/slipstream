@@ -23,6 +23,9 @@ namespace Slipstream::Server {
         std::uint64_t accepted_count{0};
         std::uint64_t rejected_count{0};
         std::uint64_t unknown_side_count{0};
+        // Snapshots taken at last trade for Execution Report's participation cap
+        std::int64_t window_traded_qty{0};
+        std::int64_t window_quoted_qty{0};
 
         bool operator==(const SessionStats&) const = default;
     };

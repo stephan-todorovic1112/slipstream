@@ -11,6 +11,7 @@
 #include "slipstream/server/network_thread.hpp"
 #include "slipstream/server/session_stats.hpp"
 #include "slipstream/server/thread_channels.hpp"
+#include "slipstream/server/execution_report.hpp"
 
 int main(int argc, char* argv[]) {
     auto parse_cfg_result = Slipstream::Server::ParseCLI(argc, argv);
@@ -62,5 +63,6 @@ int main(int argc, char* argv[]) {
 
     const int NETWORK_HANDLER_RESULT = network_handler_future.get();
     const int BUSINESS_HANDLER_RESULT = business_handler_future.get();
+    Slipstream::Server::PrintExecutionReport(cfg.strategy, session_stats);
     return NETWORK_HANDLER_RESULT | BUSINESS_HANDLER_RESULT;
 }
