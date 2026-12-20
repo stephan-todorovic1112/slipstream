@@ -3,24 +3,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <limits>
 #include <print>
-#include <span>
-#include <string_view>
 
 #include "slipstream/server/session_stats.hpp"
 #include "slipstream/messages/gcmd.hpp"
 #include "slipstream/messages/gcoe.hpp"
+#include "slipstream/messages/symbol.hpp"
+
 
 namespace Slipstream::Server {
 
     namespace {
-        constexpr std::size_t SymbolFieldMaxSize = 12;
-
-        std::string_view FormatSymbol(const std::span<const char, SymbolFieldMaxSize> symbol) {
-            return std::string_view{symbol.data(), strnlen( symbol.data(), symbol.size())};
-        }
 
         void UpdateSideCount(SessionStats& session_stats, const Messages::OrderStatus order_status) {
             switch (order_status) {
@@ -57,7 +51,9 @@ namespace Slipstream::Server {
         const std::int64_t amount = (quote.bid_px * quote.bid_qty) + (quote.ask_px * quote.ask_qty);
         if (const bool succeeded = CheckedAdd(session_stats,&SessionStats::quote_notional, amount); !succeeded) {
             std::println(stderr, "Quote for {} at time_ns {}, caused overflow on notional {}, with amount {}",
-                FormatSymbol(quote.symbol), quote.ts_ns, session_stats.quote_notional, amount);
+                Messages::FormatSymbol(quote.symbol),
+                quote.ts_ns,
+                session_stats.quote_notional, amount);
             return false;
         }
 
@@ -92,7 +88,7 @@ namespace Slipstream::Server {
         const std::int64_t amount = order.limit_px * order.qty;
         if (const bool succeeded = CheckedAdd(session_stats, notional_member_ptr, amount); !succeeded) {
             std::println(stderr, "Trade for {} with Id : {}, caused overflow on notional {}, with amount {}",
-                FormatSymbol(order.symbol),order.trade_id, session_stats.*notional_member_ptr, amount);
+                Messages::FormatSymbol(order.symbol),order.trade_id, session_stats.*notional_member_ptr, amount);
             return false;
         }
 

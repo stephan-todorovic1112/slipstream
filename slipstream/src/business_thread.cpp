@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <print>
 #include <optional>
@@ -14,6 +15,7 @@
 #include "slipstream/concurrency/spsc_queue.hpp"
 #include "slipstream/messages/gcmd.hpp"
 #include "slipstream/messages/gcoe.hpp"
+#include "slipstream/messages/symbol.hpp"
 #include "slipstream/server/market_event.hpp"
 #include "slipstream/server/l1_book.hpp"
 #include "slipstream/server/rolling_vwap.hpp"
@@ -123,6 +125,12 @@ namespace Slipstream::Server {
 
                     engine_state.l1_book.Update(alt);
                     auto insert_result = engine_state.rolling_vwap.Insert(alt,arrived_at_ns);
+                    if (!insert_result) {
+                        std::println(stderr, "Insert to Rolling Vwap failed, buffer is full. "
+                                             "Triggering Quote : {} at timestamp: {}, server shutting down.",
+                                             Messages::FormatSymbol(alt.symbol), alt.ts_ns );
+                    }
+
                     return insert_result;
 
                 } else if constexpr (std::is_same_v<TEvent, Messages::TradeBody>) {
@@ -132,6 +140,9 @@ namespace Slipstream::Server {
                     }
 
                     if (const bool inserted = engine_state.trade_window.Insert({alt.qty} ,arrived_at_ns); !inserted) {
+                        std::println(stderr, "Insert to Trade Window failed, buffer is full. "
+                            "Triggering Trade : {} with Id {} at timestamp : {}, server shutting down",
+                            Messages::FormatSymbol(alt.symbol), alt.trade_id, alt.ts_ns);
                         return false;
                     }
 

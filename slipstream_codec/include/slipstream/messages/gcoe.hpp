@@ -1,5 +1,7 @@
 #pragma once
+
 #include <cstdint>
+#include "slipstream/messages/symbol.hpp"
 
 namespace Slipstream::Messages {
 

@@ -1,5 +1,8 @@
 #pragma once
+
 #include <cstdint>
+#include <cstring>
+#include "slipstream/messages/symbol.hpp"
 
 namespace Slipstream::Messages {
 
@@ -16,7 +19,7 @@ namespace Slipstream::Messages {
     };
 
     struct QuoteBody {
-        char symbol[12];
+        char symbol[SymbolFieldMaxSize];
         std::uint64_t ts_ns;
         std::uint32_t bid_qty;
         std::int64_t bid_px;
@@ -27,7 +30,7 @@ namespace Slipstream::Messages {
     };
 
     struct TradeBody {
-        char symbol[12];
+        char symbol[SymbolFieldMaxSize];
         std::uint64_t ts_ns;
         std::uint32_t qty;
         std::int64_t px;

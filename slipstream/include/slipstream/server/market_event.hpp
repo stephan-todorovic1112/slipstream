@@ -23,7 +23,7 @@ namespace Slipstream::Server {
      */
     [[nodiscard]] inline bool IsSymbolMatch(const MarketData& market_event, std::string_view expected) {
         return std::visit([expected](const auto& alt) ->bool {
-            return std::string_view{alt.symbol, strnlen(alt.symbol, sizeof(alt.symbol))} == expected;
+            return std::string_view{alt.symbol, strnlen(alt.symbol, Messages::SymbolFieldMaxSize)} == expected;
         }, market_event);
     }
 
