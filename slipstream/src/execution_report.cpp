@@ -146,6 +146,7 @@ namespace Slipstream::Server {
         std::println("{:<{}}{}", "session VWAP", PrintWidth, session_vwap_str);
         std::println("{:<{}}{}", "slippage vs VWAP", PrintWidth, slippage_str);
         std::println("{:<{}}{}", "participation", PrintWidth, participation_str);
+        std::println("{:<{}}{}", "halted trade count", PrintWidth, session_stats.halted_trade_counter);
         std::println("{:<{}}{}", "tick-to-order p50", PrintWidth, "N/A");
         std::println("{:<{}}{}", "tick-to-order p99", PrintWidth, "N/A");
         std::println("{:<{}}{}", "tick-to-order p99.9", PrintWidth, "N/A");

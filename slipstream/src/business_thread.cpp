@@ -159,6 +159,11 @@ namespace Slipstream::Server {
                     assert(window_traded_qty.has_value());
                     session_stats.window_traded_qty = window_traded_qty.value().qty;
 
+                    if (engine_state.session_state == Messages::SessionState::Halt) {
+                        ++session_stats.halted_trade_counter;
+                        return true;
+                    }
+
                     // For invalid Aggressor don't generate NewOrder but keep in window.
                     const auto mapped_side = MapAggressorToSide(alt.aggressor);
                     if (!mapped_side.has_value()) {

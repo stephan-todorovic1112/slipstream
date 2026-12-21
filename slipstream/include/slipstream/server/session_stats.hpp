@@ -27,6 +27,9 @@ namespace Slipstream::Server {
         std::int64_t window_traded_qty{0};
         std::int64_t window_quoted_qty{0};
 
+        // Handles trades during HALT Session Control which dont receive NewOrders
+        std::int64_t halted_trade_counter{0};
+
         bool operator==(const SessionStats&) const = default;
     };
 
