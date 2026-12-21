@@ -102,6 +102,7 @@ namespace Slipstream::Server {
 
             return std::visit([&](const auto& alt) -> bool  {
                 using TEvent = std::remove_cvref_t<decltype(alt)>;
+
                 if constexpr (std::is_same_v<TEvent, Messages::QuoteBody>) {
 
                     // Invalid Quote dropped
@@ -202,6 +203,13 @@ namespace Slipstream::Server {
             MarketEvent market_data;
             if (!thread_channels.market_event_queue.pop(market_data)) {
                 return Empty;
+            }
+
+            if (const auto* session_state_result = std::get_if<Messages::SessionState>(&market_data.event);
+                session_state_result != nullptr)
+            {
+                engine_state.session_state = *session_state_result;
+                return Processed;
             }
 
             // Skip it if it's not the ticker we are interested in

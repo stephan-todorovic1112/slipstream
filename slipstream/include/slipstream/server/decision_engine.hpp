@@ -25,6 +25,7 @@ namespace Slipstream::Server {
         std::int64_t first_quote_arrived_at_ns{0};
         bool has_full_window_elapsed{false};
         bool is_first_quote{true};
+        Messages::SessionState session_state{Messages::SessionState::Open};
     };
 
 

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <variant>
 
 #include "slipstream/messages/gcmd.hpp"
@@ -28,7 +29,7 @@ namespace Slipstream::Server {
             if constexpr (std::is_same_v<TEvent, Messages::QuoteBody> || std::is_same_v<TEvent, Messages::TradeBody>) {
                 return std::string_view{alt.symbol, strnlen(alt.symbol, Messages::SymbolFieldMaxSize)} == expected;
             }
-            return false;
+            std::unreachable();
         }, market_event);
     }
 
