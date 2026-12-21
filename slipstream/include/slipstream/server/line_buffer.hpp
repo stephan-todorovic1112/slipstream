@@ -7,8 +7,10 @@
 #include <cstring>
 #include <expected>
 #include <optional>
+#include <print>
 #include <string_view>
 #include <unistd.h>
+#include <utility>
 
 #include "slipstream/messages/gcmd.hpp"
 
@@ -20,6 +22,23 @@ namespace Slipstream::Server {
         UnknownCommand = 3,
         LineTooLong = 4,
     };
+
+    [[nodiscard]] constexpr std::string_view describe(const LineParseError line_parse_error) noexcept {
+        using enum LineParseError;
+
+        switch (line_parse_error) {
+            case ReadFailed:       return "read failed";
+            case EndOfFile:        return "end of file";
+            case UnknownCommand:   return "unknown command";
+            case LineTooLong:      return "line too long";
+        }
+        return "unknown error";
+    }
+
+    inline void print_error(const LineParseError line_parse_error) {
+        const auto code = std::to_underlying(line_parse_error);
+        std::println(stderr,"Line Parse Error : {} (code {})", describe(line_parse_error), code);
+    }
 
     using NextCommandResult = std::expected<std::optional<Messages::SessionState>, LineParseError>;
 

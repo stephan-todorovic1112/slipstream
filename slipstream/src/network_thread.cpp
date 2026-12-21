@@ -33,6 +33,7 @@
 #include "slipstream/server/market_event.hpp"
 #include "slipstream/server/scope_exit.hpp"
 #include "slipstream/server/thread_channels.hpp"
+#include "slipstream/server/line_buffer.hpp"
 
 namespace Slipstream::Server {
 
@@ -115,6 +116,10 @@ namespace Slipstream::Server {
 
         [[nodiscard]] bool HasDataReceived(std::span<pollfd> pfds, const std::size_t index) {
             return pfds[index].revents & POLLIN;
+        }
+
+        [[nodiscard]] bool HasUserInput(std::span<pollfd> pfds, const std::size_t index) {
+            return pfds[index].revents & (POLLIN | POLLHUP);
         }
 
         [[nodiscard]] bool HasError(std::span<pollfd> pfds) {
@@ -290,6 +295,59 @@ namespace Slipstream::Server {
             return true;
         }
 
+        [[nodiscard]] Outcome HandleUserInput(LineBuffer& line_buffer, pollfd& stdin_fd) {
+            // Error (Read Failed / End of File)
+            if (auto read_result = line_buffer.Read(); !read_result.has_value()) {
+                // handle error
+                const auto error = read_result.error();
+                print_error(error);
+                switch (error) {
+                    case LineParseError::ReadFailed:
+                        return Outcome::Failed;
+                    case LineParseError::EndOfFile:
+                        stdin_fd.fd = -1;
+                        return Outcome::PeerClosed;
+                    default:
+                        // Read() can only return ReadFailed or EndOfFile
+                        std::unreachable();
+                }
+            }
+
+            while (true) {
+
+                auto next_command_result = line_buffer.NextCommand();
+
+                // Returns null
+                if (next_command_result.has_value() && !next_command_result.value().has_value()) {
+                    break;
+                }
+
+                // Error (Unknown Command / Line Too Long) -> continue draining
+                if (!next_command_result.has_value()) {
+                    print_error(next_command_result.error());
+                    continue;
+                }
+
+                auto command = next_command_result.value().value();
+
+                // Print??
+                switch (command) {
+                    case Messages::SessionState::Open:
+                        std::println("Command Parsed : OPEN");
+                        break;
+                    case Messages::SessionState::Halt:
+                        std::println("Command Parsed : HALT");
+                        break;
+                    case Messages::SessionState::Close:
+                        std::println("Command Parsed : CLOSE");
+                        break;
+                }
+
+            }
+
+            return Outcome::Open;
+        }
+
     }  // namespace
 
     std::expected<Net::Listener, int> InitializeListener(const char* host, const std::uint16_t port) {
@@ -366,6 +424,8 @@ namespace Slipstream::Server {
 
         const std::stop_token stoken = stop_source.get_token();
 
+        LineBuffer line_buffer{STDIN_FILENO};
+
         constexpr int time_out{0};
         std::int64_t previous_time = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -404,8 +464,16 @@ namespace Slipstream::Server {
                 previous_time = arrived_at_ns;
             }
 
-            if (HasDataReceived(pfds, STDIN_INDEX)) {
+            if (pfds[STDIN_INDEX].fd != -1 && HasUserInput(pfds, STDIN_INDEX)) {
 
+                switch (HandleUserInput(line_buffer, pfds[STDIN_INDEX])) {
+                    case Outcome::Open:
+                        break;
+                    case Outcome::Failed:
+                        return EXIT_FAILURE;
+                    case Outcome::PeerClosed:
+                        break;
+                }
             }
 
             // If either client Failed return a failure and alert the business thread to stop
