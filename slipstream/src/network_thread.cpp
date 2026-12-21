@@ -46,6 +46,9 @@ namespace Slipstream::Server {
         constexpr std::size_t HeartbeatBufferSize = Codec::Constants::FrameHeaderBytes
             + Codec::MsgTraits<Messages::HeartbeatBody>::body_len;
 
+        constexpr std::size_t SessionControlBufferSize = Codec::Constants::FrameHeaderBytes
+            + Codec::MsgTraits<Messages::SessionControlBody>::body_len;
+
         template <std::size_t Capacity = Codec::DefaultCapacity>
         requires Codec::ValidCapacity<Capacity>
         struct ClientConnection {
@@ -225,6 +228,33 @@ namespace Slipstream::Server {
 
         }
 
+        [[nodiscard]] Outcome SendSessionControl(
+            const Net::TcpConnection& oe_client,
+            const Messages::SessionState& session_state)
+        {
+            using namespace Slipstream::Messages;
+            using u64_ns = std::chrono::duration<std::uint64_t, std::nano>;
+
+            const SessionControlBody session_control_body{
+                .ts_ns = std::chrono::duration_cast<u64_ns>(
+                    std::chrono::system_clock::now().time_since_epoch())
+                .count(),
+                .state = session_state,
+            };
+
+            std::array<std::byte, SessionControlBufferSize> buffer{};
+            const std::span buffer_view{buffer};
+            const std::size_t bytes_written = Codec::Encode(session_control_body, buffer_view);
+
+            if (const auto send_error = oe_client.Send(buffer_view.first(bytes_written)); send_error.has_value()) {
+                Net::print_error(send_error.value());
+                return Outcome::Failed;
+            }
+
+            return Outcome::Open;
+
+        }
+
         [[nodiscard]] Outcome ProcessOrders(
             Net::TcpConnection& oe_client,
             Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue)
@@ -297,6 +327,7 @@ namespace Slipstream::Server {
         }
 
         [[nodiscard]] Outcome HandleUserInput(
+            const Net::TcpConnection& oe_client,
             Messages::SessionState& current_session_state,
             LineBuffer& line_buffer,
             pollfd& stdin_fd)
@@ -334,19 +365,15 @@ namespace Slipstream::Server {
                 }
 
                 auto command = next_command_result.value().value();
-                [[maybe_unused]]bool transition_success = TryTransitionState(current_session_state, command);
 
-                // Print
-                switch (command) {
-                    case Messages::SessionState::Open:
-                        std::println("Command Parsed : OPEN");
-                        break;
-                    case Messages::SessionState::Halt:
-                        std::println("Command Parsed : HALT");
-                        break;
-                    case Messages::SessionState::Close:
-                        std::println("Command Parsed : CLOSE");
-                        break;
+                if (!TryTransitionState(current_session_state, command)) {
+                    continue;
+                }
+
+                if (const auto send_outcome = SendSessionControl(oe_client,current_session_state);
+                    send_outcome == Outcome::Failed)
+                {
+                    return Outcome::Failed;
                 }
 
             }
@@ -473,7 +500,7 @@ namespace Slipstream::Server {
 
             if (pfds[STDIN_INDEX].fd != -1 && HasUserInput(pfds, STDIN_INDEX)) {
 
-                switch (HandleUserInput(session_state, line_buffer, pfds[STDIN_INDEX])) {
+                switch (HandleUserInput(oe_client.connection, session_state, line_buffer, pfds[STDIN_INDEX])) {
                     case Outcome::Open:
                         break;
                     case Outcome::Failed:
