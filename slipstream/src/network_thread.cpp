@@ -34,6 +34,7 @@
 #include "slipstream/server/scope_exit.hpp"
 #include "slipstream/server/thread_channels.hpp"
 #include "slipstream/server/line_buffer.hpp"
+#include "slipstream/server/session_state.hpp"
 
 namespace Slipstream::Server {
 
@@ -295,7 +296,11 @@ namespace Slipstream::Server {
             return true;
         }
 
-        [[nodiscard]] Outcome HandleUserInput(LineBuffer& line_buffer, pollfd& stdin_fd) {
+        [[nodiscard]] Outcome HandleUserInput(
+            Messages::SessionState& current_session_state,
+            LineBuffer& line_buffer,
+            pollfd& stdin_fd)
+        {
             // Error (Read Failed / End of File)
             if (auto read_result = line_buffer.Read(); !read_result.has_value()) {
                 // handle error
@@ -329,8 +334,9 @@ namespace Slipstream::Server {
                 }
 
                 auto command = next_command_result.value().value();
+                [[maybe_unused]]bool transition_success = TryTransitionState(current_session_state, command);
 
-                // Print??
+                // Print
                 switch (command) {
                     case Messages::SessionState::Open:
                         std::println("Command Parsed : OPEN");
@@ -424,6 +430,7 @@ namespace Slipstream::Server {
 
         const std::stop_token stoken = stop_source.get_token();
 
+        Messages::SessionState session_state{Messages::SessionState::Open};
         LineBuffer line_buffer{STDIN_FILENO};
 
         constexpr int time_out{0};
@@ -466,7 +473,7 @@ namespace Slipstream::Server {
 
             if (pfds[STDIN_INDEX].fd != -1 && HasUserInput(pfds, STDIN_INDEX)) {
 
-                switch (HandleUserInput(line_buffer, pfds[STDIN_INDEX])) {
+                switch (HandleUserInput(session_state, line_buffer, pfds[STDIN_INDEX])) {
                     case Outcome::Open:
                         break;
                     case Outcome::Failed:

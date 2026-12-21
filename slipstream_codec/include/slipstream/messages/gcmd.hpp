@@ -2,6 +2,9 @@
 
 #include <cstdint>
 #include <cstring>
+#include <string_view>
+#include <utility>
+
 #include "slipstream/messages/symbol.hpp"
 
 namespace Slipstream::Messages {
@@ -12,11 +15,26 @@ namespace Slipstream::Messages {
         Unknown = '?',
     };
 
+    constexpr std::size_t SessionStateCount = 3;
+
     enum class SessionState : std::uint8_t {
         Open = 0,
         Halt = 1,
         Close = 2,
     };
+
+    static_assert(SessionStateCount == std::to_underlying(SessionState::Close) + 1);
+
+    [[nodiscard]] constexpr std::string_view describe(const SessionState session_state) noexcept {
+        using enum SessionState;
+
+        switch (session_state) {
+            case Open:    return "open";
+            case Halt:    return "halt";
+            case Close:   return "close";
+        }
+        return "unknown state";
+    }
 
     struct QuoteBody {
         char symbol[SymbolFieldMaxSize];
