@@ -3,13 +3,14 @@
 #include <cstring>
 #include <cstdint>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 
 #include "slipstream/messages/gcmd.hpp"
 
 namespace Slipstream::Server {
 
-    using MarketData = std::variant<Messages::QuoteBody, Messages::TradeBody>;
+    using MarketData = std::variant<Messages::QuoteBody, Messages::TradeBody, Messages::SessionState>;
 
     struct MarketEvent {
         MarketData event;
@@ -23,7 +24,11 @@ namespace Slipstream::Server {
      */
     [[nodiscard]] inline bool IsSymbolMatch(const MarketData& market_event, std::string_view expected) {
         return std::visit([expected](const auto& alt) ->bool {
-            return std::string_view{alt.symbol, strnlen(alt.symbol, Messages::SymbolFieldMaxSize)} == expected;
+            using TEvent = std::remove_cvref_t<decltype(alt)>;
+            if constexpr (std::is_same_v<TEvent, Messages::QuoteBody> || std::is_same_v<TEvent, Messages::TradeBody>) {
+                return std::string_view{alt.symbol, strnlen(alt.symbol, Messages::SymbolFieldMaxSize)} == expected;
+            }
+            return false;
         }, market_event);
     }
 

@@ -28,6 +28,10 @@ namespace OEClient {
         std::println("Heartbeat sent at {}", heartbeat.ts_ns);
     }
 
+    inline void HandleSessionControl(const Slipstream::Messages::SessionControlBody& session_control) {
+        std::println("Session Control sent at {} with value {}", session_control.ts_ns, describe(session_control.state));
+    }
+
     inline void TryShutdownConnection(const Slipstream::Net::TcpConnection& tcp_connection) {
         if (const auto shutdown_result = tcp_connection.Shutdown(); shutdown_result.has_value()) {
             print_error(shutdown_result.value());
@@ -123,6 +127,8 @@ namespace OEClient {
                         HandleNewOrder(alt);
                     } else if constexpr (std::is_same_v<TBody, HeartbeatBody>) {
                         HandleHeartbeat(alt);
+                    } else if constexpr (std::is_same_v<TBody, SessionControlBody>) {
+                        HandleSessionControl(alt);
                     }
                 }, frame.value());
 

@@ -327,6 +327,9 @@ namespace Slipstream::Server {
         }
 
         [[nodiscard]] Outcome HandleUserInput(
+            const std::stop_token& stoken,
+            Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
+            std::int64_t arrived_at_ns,
             const Net::TcpConnection& oe_client,
             Messages::SessionState& current_session_state,
             LineBuffer& line_buffer,
@@ -374,6 +377,19 @@ namespace Slipstream::Server {
                     send_outcome == Outcome::Failed)
                 {
                     return Outcome::Failed;
+                }
+
+                const MarketEvent market_data{
+                    .event = current_session_state,
+                    .arrived_at_ns = arrived_at_ns,
+                };
+
+                // Push-Retry in case Queue full
+                while (!market_event_queue.push(market_data)) {
+
+                    if (stoken.stop_requested()) {
+                        return Outcome::Failed;
+                    }
                 }
 
             }
@@ -500,7 +516,7 @@ namespace Slipstream::Server {
 
             if (pfds[STDIN_INDEX].fd != -1 && HasUserInput(pfds, STDIN_INDEX)) {
 
-                switch (HandleUserInput(oe_client.connection, session_state, line_buffer, pfds[STDIN_INDEX])) {
+                switch (HandleUserInput(stoken,market_event_queue, arrived_at_ns ,oe_client.connection, session_state, line_buffer, pfds[STDIN_INDEX])) {
                     case Outcome::Open:
                         break;
                     case Outcome::Failed:
