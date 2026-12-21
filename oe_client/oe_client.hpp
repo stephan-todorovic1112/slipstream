@@ -20,8 +20,12 @@
 
 namespace OEClient {
 
-    inline void HandleNewOrder([[maybe_unused]]const Slipstream::Messages::NewOrderBody& new_order) {
+    inline void HandleNewOrder(const Slipstream::Messages::NewOrderBody& new_order) {
         std::println("New Order for trade: {} was {}",new_order.trade_id, std::to_underlying(new_order.status));
+    }
+
+    inline void HandleHeartbeat(const Slipstream::Messages::HeartbeatBody& heartbeat) {
+        std::println("Heartbeat sent at {}", heartbeat.ts_ns);
     }
 
     inline void TryShutdownConnection(const Slipstream::Net::TcpConnection& tcp_connection) {
@@ -113,12 +117,21 @@ namespace OEClient {
                     break;
                 }
 
-                const auto* message = std::get_if<NewOrderBody>(&frame.value());
-                if (message == nullptr) {
-                    continue;
-                }
+                std::visit([](const auto& alt) {
+                    using TBody = std::remove_cvref_t<decltype(alt)>;
+                    if constexpr (std::is_same_v<TBody, NewOrderBody>) {
+                        HandleNewOrder(alt);
+                    } else if constexpr (std::is_same_v<TBody, HeartbeatBody>) {
+                        HandleHeartbeat(alt);
+                    }
+                }, frame.value());
 
-                HandleNewOrder(*message);
+                // const auto* message = std::get_if<NewOrderBody>(&frame.value());
+                // if (message == nullptr) {
+                //     continue;
+                // }
+                //
+                // HandleNewOrder(*message);
             }
 
         }

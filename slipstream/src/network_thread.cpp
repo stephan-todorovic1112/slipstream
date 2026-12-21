@@ -40,6 +40,9 @@ namespace Slipstream::Server {
         constexpr std::size_t NewOrderBufferSize = Codec::Constants::FrameHeaderBytes
             + Codec::MsgTraits<Messages::NewOrderBody>::body_len;
 
+        constexpr std::size_t HeartbeatBufferSize = Codec::Constants::FrameHeaderBytes
+            + Codec::MsgTraits<Messages::HeartbeatBody>::body_len;
+
         template <std::size_t Capacity = Codec::DefaultCapacity>
         requires Codec::ValidCapacity<Capacity>
         struct ClientConnection {
@@ -194,6 +197,27 @@ namespace Slipstream::Server {
             return Outcome::Open;
         }
 
+        [[nodiscard]] Outcome SendHeartbeat(const Net::TcpConnection& oe_client) {
+            using namespace Slipstream::Messages;
+            using u64_ns = std::chrono::duration<std::uint64_t, std::nano>;
+
+            const HeartbeatBody heartbeat_body{
+                .ts_ns = std::chrono::duration_cast<u64_ns>(std::chrono::system_clock::now().time_since_epoch()).count(),
+            };
+
+            std::array<std::byte, HeartbeatBufferSize> buffer{};
+            const std::span buffer_view{buffer};
+            const std::size_t bytes_written = Codec::Encode(heartbeat_body, buffer_view);
+
+            if (const auto send_error = oe_client.Send(buffer_view.first(bytes_written)); send_error.has_value()) {
+                Net::print_error(send_error.value());
+                return Outcome::Failed;
+            }
+
+            return Outcome::Open;
+
+        }
+
         [[nodiscard]] Outcome ProcessOrders(
             Net::TcpConnection& oe_client,
             Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue)
@@ -288,6 +312,7 @@ namespace Slipstream::Server {
     {
         using namespace Slipstream::Net;
         using namespace Slipstream::Codec;
+        using ns = std::chrono::nanoseconds;
 
         auto& market_event_queue = thread_channels.market_event_queue;
         auto& order_queue = thread_channels.order_queue;
@@ -337,6 +362,8 @@ namespace Slipstream::Server {
         const std::stop_token stoken = stop_source.get_token();
 
         constexpr int time_out{0};
+        std::int64_t previous_time = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
 
         while (true) {
 
@@ -369,6 +396,7 @@ namespace Slipstream::Server {
             if (HasDataReceived(pfds, OE_CLIENT_INDEX)) {
                 // Handle OE Data
                 oe_client_outcome = ReceiveAndDrain(stoken,oe_client,market_event_queue, arrived_at_ns);
+                previous_time = arrived_at_ns;
             }
 
             // If either client Failed return a failure and alert the business thread to stop
@@ -379,6 +407,22 @@ namespace Slipstream::Server {
             // If OE Client closes -> Graceful shutdown
             if (oe_client_outcome == Outcome::PeerClosed) {
                 return EXIT_SUCCESS;
+            }
+
+            // Heartbeat / Staleness check
+            if (const std::int64_t elapsed_s = std::chrono::duration_cast<std::chrono::seconds>(ns{arrived_at_ns} - ns{previous_time}).count();
+                elapsed_s >= 5)
+            {
+                std::println(stderr, "WARNING: 5 seconds elapsed since last message received.");
+                switch (SendHeartbeat(oe_client.connection)) {
+                    case Outcome::Open:
+                            previous_time = arrived_at_ns;
+                            break;
+                        case Outcome::Failed:
+                            return EXIT_FAILURE;
+                        case Outcome::PeerClosed:
+                            return EXIT_SUCCESS;
+                    }
             }
 
             // When MD Client closes -> send all remaining NewOrders to OE before shutdown
