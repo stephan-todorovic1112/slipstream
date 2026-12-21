@@ -13,6 +13,7 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <span>
+#include <stdio.h>
 #include <stop_token>
 #include <utility>
 #include <variant>
@@ -351,10 +352,14 @@ namespace Slipstream::Server {
         };
 
         // Set Up the Poll File Descriptors
-        auto pfds = CreatePollFileDescriptors(md_client.connection.Get(), oe_client.connection.Get());
+        auto pfds = CreatePollFileDescriptors(
+            md_client.connection.Get(),
+            oe_client.connection.Get(),
+            STDIN_FILENO);
 
         static constexpr int MD_CLIENT_INDEX = 0;
         static constexpr int OE_CLIENT_INDEX = 1;
+        static constexpr int STDIN_INDEX = 2;
 
         auto md_client_outcome{Outcome::Open};
         auto oe_client_outcome{Outcome::Open};
@@ -397,6 +402,10 @@ namespace Slipstream::Server {
                 // Handle OE Data
                 oe_client_outcome = ReceiveAndDrain(stoken,oe_client,market_event_queue, arrived_at_ns);
                 previous_time = arrived_at_ns;
+            }
+
+            if (HasDataReceived(pfds, STDIN_INDEX)) {
+
             }
 
             // If either client Failed return a failure and alert the business thread to stop

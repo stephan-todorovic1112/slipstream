@@ -4,6 +4,7 @@ add_executable(
         decision_engine_test.cpp
         session_stats_test.cpp
         execution_report_test.cpp
+        line_buffer_test.cpp
 )
 
 target_link_libraries(
