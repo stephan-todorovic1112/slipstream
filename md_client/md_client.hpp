@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstdint>
 #include <filesystem>
+#include <print>
 #include <string>
 
 #include "slipstream/messages/gcmd.hpp"
@@ -37,9 +38,22 @@ namespace MdClient {
         const auto start = std::chrono::steady_clock::now();
 
         if (const auto replay_result = Replay<QuoteBody>(csv_parser, tcp_connection,start);
-            !replay_result.has_value()) {
+            !replay_result.has_value())
+        {
             const auto& replay_error = replay_result.error();
+
+            // If the replay error is a TcpErrorResult and error code is EPIPE / ECONNRESET-> Clean shutdown
+            if (const auto* tcp_error_result = std::get_if<std::optional<TcpErrorResult>>(&replay_error);
+                tcp_error_result != nullptr
+                && tcp_error_result->has_value()
+                && IsPeerClosed(tcp_error_result->value()))
+            {
+                std::println("Server closed the connection.");
+                return EXIT_SUCCESS;
+            }
+
             print_replay_error<TcpConnection>(replay_error);
+
             return EXIT_FAILURE;
         }
 

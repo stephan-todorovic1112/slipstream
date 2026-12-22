@@ -71,7 +71,8 @@ namespace Slipstream::Replay {
         ReplayResult<TSender> TryEncodeWaitAndSend(const TBody& msg_body,
             const TSender& sender,
             const std::chrono::time_point<std::chrono::steady_clock> start_time,
-            const std::uint64_t ts_ns_0
+            const std::uint64_t ts_ns_0,
+            const std::stop_token& stoken = std::stop_token{}
             )
         {
 
@@ -88,7 +89,12 @@ namespace Slipstream::Replay {
             }
 
             // Step 3: Wait
-            Wait(start_time, schedule_result.value());
+            Wait(start_time, schedule_result.value(),stoken);
+
+            // Check stop_requested() before sending to avoid sending on closed socket
+            if (stoken.stop_requested()) {
+                return {};
+            }
 
             // Step 4: Sender
             if (auto send_result = sender.Send(encode_buffer_view.first(bytes_written)); send_result) {
@@ -104,15 +110,22 @@ namespace Slipstream::Replay {
 
 
     template <typename TBody, typename TSender>
-        requires SendableBody<TBody> && Sendable<TSender>
-    ReplayResult<TSender> Replay(CSVParser& parser,
+    requires SendableBody<TBody> && Sendable<TSender>
+    ReplayResult<TSender> Replay(
+        CSVParser& parser,
         const TSender& sender,
-        const std::chrono::time_point<std::chrono::steady_clock> start_time
+        const std::chrono::time_point<std::chrono::steady_clock> start_time,
+        const std::stop_token& stoken = std::stop_token{}
         )
     {
         std::optional<std::uint64_t> timestamp_ns_0;
 
         while (true) {
+
+            if (stoken.stop_requested()) {
+                return {};
+            }
+
             auto parsed_result = parser.ParseLine();
 
             // Parse Error
@@ -142,7 +155,9 @@ namespace Slipstream::Replay {
             }
 
             // Return Error if any
-            if (auto result = detail::TryEncodeWaitAndSend(*msg_body, sender, start_time, timestamp_ns_0.value()); !result.has_value()) {
+            if (auto result = detail::TryEncodeWaitAndSend(*msg_body, sender, start_time, timestamp_ns_0.value(),stoken);
+                !result.has_value())
+            {
                 return std::unexpected{result.error()};
             }
         }

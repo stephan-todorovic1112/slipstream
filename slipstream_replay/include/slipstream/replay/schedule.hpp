@@ -1,11 +1,13 @@
 #pragma once
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <expected>
 #include <print>
 #include <string_view>
+#include <stop_token>
 #include <thread>
 #include <utility>
 
@@ -38,9 +40,18 @@ namespace Slipstream::Replay {
         return std::chrono::nanoseconds{ts_ns - t0};
     }
 
-    inline void Wait(const std::chrono::time_point<std::chrono::steady_clock> start,
-                     const std::chrono::nanoseconds offset) {
+    inline void Wait(
+        const std::chrono::time_point<std::chrono::steady_clock> start,
+        const std::chrono::nanoseconds offset,
+        const std::stop_token& stoken = std::stop_token{}
+        )
+    {
+        thread_local std::mutex local_mutex;
+        thread_local std::condition_variable_any cv;
         const auto target_time = start + offset;
-        std::this_thread::sleep_until(target_time);
+
+        // Using condition_variable_any to wake up when stop is requested via CLOSE Session Control message
+        std::unique_lock local_lock(local_mutex);
+        cv.wait_until(local_lock, stoken, target_time, []{ return false; });
     }
 }  // namespace Slipstream::Replay

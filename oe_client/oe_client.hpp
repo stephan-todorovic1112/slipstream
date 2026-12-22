@@ -63,27 +63,33 @@ namespace OEClient {
         return std::move(tcp_connect_result.value());
     }
 
-    inline int RunSender(const Slipstream::Net::TcpConnection& tcp_connection, Slipstream::Replay::CSVParser& csv_parser) {
+    inline int RunSender(
+        const Slipstream::Net::TcpConnection& tcp_connection,
+        Slipstream::Replay::CSVParser& csv_parser,
+        const std::stop_token& stoken)
+    {
         using namespace Slipstream::Replay;
         using namespace Slipstream::Net;
         using namespace Slipstream::Messages;
 
         const auto start = std::chrono::steady_clock::now();
 
-        if (const auto replay_result = Replay<TradeBody>(csv_parser, tcp_connection,start);
-            !replay_result.has_value()) {
-                const auto& replay_error = replay_result.error();
-                print_replay_error<TcpConnection>(replay_error);
+        if (const auto replay_result = Replay<TradeBody>(csv_parser, tcp_connection, start, stoken);
+            !replay_result.has_value())
+        {
+            const auto& replay_error = replay_result.error();
+            print_replay_error<TcpConnection>(replay_error);
 
-                // Shutdown the socket if error is encountered during replay
-                TryShutdownConnection(tcp_connection);
-                return EXIT_FAILURE;
-            }
+            // Shutdown the socket if error is encountered during replay
+            TryShutdownConnection(tcp_connection);
+            return EXIT_FAILURE;
+        }
 
         return EXIT_SUCCESS;
     }
 
-    inline int RunReceiver(const Slipstream::Net::TcpConnection& tcp_connection) {
+    inline int RunReceiver(const Slipstream::Net::TcpConnection& tcp_connection, std::stop_source& stop_src)
+    {
         using namespace Slipstream::Messages;
         using namespace Slipstream::Codec;
         FrameAccumulator accumulator{};
@@ -98,6 +104,7 @@ namespace OEClient {
 
             const std::size_t bytes_written = receive_result.value();
             if (bytes_written == 0) {
+                stop_src.request_stop();
                 return EXIT_SUCCESS;
             }
 
@@ -121,7 +128,7 @@ namespace OEClient {
                     break;
                 }
 
-                std::visit([](const auto& alt) {
+                std::visit([&stop_src](const auto& alt) {
                     using TBody = std::remove_cvref_t<decltype(alt)>;
                     if constexpr (std::is_same_v<TBody, NewOrderBody>) {
                         HandleNewOrder(alt);
@@ -129,15 +136,13 @@ namespace OEClient {
                         HandleHeartbeat(alt);
                     } else if constexpr (std::is_same_v<TBody, SessionControlBody>) {
                         HandleSessionControl(alt);
+                        // Signal Sender to stop on close
+                        if (alt.state == SessionState::Close) {
+                            stop_src.request_stop();
+                        }
                     }
                 }, frame.value());
 
-                // const auto* message = std::get_if<NewOrderBody>(&frame.value());
-                // if (message == nullptr) {
-                //     continue;
-                // }
-                //
-                // HandleNewOrder(*message);
             }
 
         }

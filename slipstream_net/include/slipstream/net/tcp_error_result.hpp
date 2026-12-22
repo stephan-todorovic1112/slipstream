@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <print>
@@ -42,6 +43,12 @@ namespace Slipstream::Net {
         TcpConnectionStep step;
         int error_number;
     };
+
+    [[nodiscard]] inline bool IsPeerClosed(const TcpErrorResult& tcp_error) noexcept {
+        return tcp_error.step == TcpConnectionStep::Send
+            && (tcp_error.error_number == EPIPE
+            || tcp_error.error_number == ECONNRESET);
+    }
 
     inline void print_error(const TcpErrorResult& tcp_error) {
         const auto code = std::to_underlying(tcp_error.step);

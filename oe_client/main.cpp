@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <future>
+#include <stop_token>
 #include <string>
 #include <thread>
 
@@ -35,17 +36,19 @@ int main(int argc, char* argv[]) {
     auto& csv_parser = parser_init_result.value();
     const auto& tcp_connection = tcp_connection_init_result.value();
 
+    std::stop_source stop_src{};
+
     // Sender Thread
     std::packaged_task sender_task(OEClient::RunSender);
     std::future<int> sender_result = sender_task.get_future();
 
-    std::jthread sender{std::move(sender_task), std::cref(tcp_connection), std::ref(csv_parser) };
+    std::jthread sender{std::move(sender_task), std::cref(tcp_connection), std::ref(csv_parser), stop_src.get_token() };
 
     // Receiver Thread
     std::packaged_task receiver_task(OEClient::RunReceiver);
     std::future<int> receiver_result = receiver_task.get_future();
 
-    std::jthread receiver{std::move(receiver_task), std::cref(tcp_connection)};
+    std::jthread receiver{std::move(receiver_task), std::cref(tcp_connection), std::ref(stop_src)};
 
     const int OE_CLIENT_RESULT = (sender_result.get() | receiver_result.get());
 
