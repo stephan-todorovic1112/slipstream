@@ -1,18 +1,21 @@
 
+#include "slipstream/server/execution_report.hpp"
+
 #include <cassert>
-#include <cstdlib>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <format>
 #include <limits>
 #include <optional>
 #include <print>
 #include <string>
 
-#include "slipstream/server/execution_report.hpp"
 #include "slipstream/codec/fixed_point.hpp"
+#include "slipstream/server/latency_recorder.hpp"
 #include "slipstream/server/session_stats.hpp"
 #include "slipstream/server/strategy.hpp"
+#include "slipstream/server/latency_recorder.hpp"
 
 namespace Slipstream::Server {
 
@@ -26,6 +29,8 @@ namespace Slipstream::Server {
         constexpr std::int64_t MinValidExcessNotional = std::numeric_limits<std::int64_t>::min() / SlippageScaleFactor;
         constexpr std::int64_t MaxValidExcessNotional = std::numeric_limits<std::int64_t>::max() / SlippageScaleFactor;
         constexpr std::int64_t PpmToPercentAtTwoDecimalPlaces = 100;
+        constexpr std::int64_t NsToUsConversionFactor = 100;
+        constexpr std::int64_t PercentileDecimalPlaces = 1;
 
         std::optional<std::int64_t> CalculateSessionVwap(const SessionStats& session_stats) {
             if (session_stats.market_qty == 0) {
@@ -103,6 +108,41 @@ namespace Slipstream::Server {
             return FormatFixedPoint(participation, PercentDecimalPlaces) + "% "
             + std::format("(cap {}%)", FormatFixedPoint(cap_percentage, PercentDecimalPlaces));
         }
+
+        struct FormatedLatencyNumbers {
+            std::string p50_us;
+            std::string p99_us;
+            std::string p999_us;
+            std::string sample_size;
+            std::string dropped_count;
+        };
+
+        FormatedLatencyNumbers FormatLatencyNumbers(const std::optional<LatencyRecorder::PercentileData>& percentile_data) {
+            if (!percentile_data.has_value()) {
+                return {
+                    .p50_us= "N/A",
+                    .p99_us="N/A",
+                    .p999_us="N/A",
+                    .sample_size = "0",
+                    .dropped_count = "0",
+                };
+            }
+
+            const LatencyRecorder::PercentileData& data = percentile_data.value();
+
+            auto to_us = [](std::int64_t percentile_ns) {
+                return DivideRoundHalfAway(percentile_ns, NsToUsConversionFactor);
+            };
+
+            return {
+                .p50_us= FormatFixedPoint(to_us(data.p50),PercentileDecimalPlaces) + " us",
+                .p99_us= FormatFixedPoint(to_us(data.p99),PercentileDecimalPlaces) + " us",
+                .p999_us = FormatFixedPoint(to_us(data.p999),PercentileDecimalPlaces) + " us",
+                .sample_size = std::to_string(data.sample_size),
+                .dropped_count = std::to_string(data.dropped_count),
+            };
+
+        }
     }
 
     std::string FormatFixedPoint(std::int64_t fixed_point, std::size_t decimal_places) {
@@ -127,7 +167,12 @@ namespace Slipstream::Server {
     }
 
 
-    void PrintExecutionReport(const Strategy& strategy, const SessionStats& session_stats) {
+    void PrintExecutionReport(
+        const Strategy& strategy,
+        const SessionStats& session_stats,
+        const std::optional<LatencyRecorder::PercentileData>& percentile_data
+        )
+    {
 
         const std::optional<std::int64_t> session_vwap = CalculateSessionVwap(session_stats);
         const std::int64_t executed_qty = session_stats.buy_qty + session_stats.sell_qty;
@@ -137,6 +182,7 @@ namespace Slipstream::Server {
         const std::string session_vwap_str = FormatSessionVwap(session_vwap);
         const std::string slippage_str = FormatSlippage(session_stats, executed_qty, session_vwap);
         const std::string participation_str = FormatParticipation(session_stats, strategy);
+        const FormatedLatencyNumbers formatted_latency_numbers = FormatLatencyNumbers(percentile_data);
 
         std::println("=== SLIPSTREAM EXECUTION REPORT ===");
         std::println("{:<{}}{}", "symbol", PrintWidth, strategy.symbol);
@@ -147,9 +193,11 @@ namespace Slipstream::Server {
         std::println("{:<{}}{}", "slippage vs VWAP", PrintWidth, slippage_str);
         std::println("{:<{}}{}", "participation", PrintWidth, participation_str);
         std::println("{:<{}}{}", "halted trade count", PrintWidth, session_stats.halted_trade_counter);
-        std::println("{:<{}}{}", "tick-to-order p50", PrintWidth, "N/A");
-        std::println("{:<{}}{}", "tick-to-order p99", PrintWidth, "N/A");
-        std::println("{:<{}}{}", "tick-to-order p99.9", PrintWidth, "N/A");
+        std::println("{:<{}}{}", "tick-to-order p50", PrintWidth, formatted_latency_numbers.p50_us);
+        std::println("{:<{}}{}", "tick-to-order p99", PrintWidth, formatted_latency_numbers.p99_us);
+        std::println("{:<{}}{}", "tick-to-order p99.9", PrintWidth, formatted_latency_numbers.p999_us);
+        std::println("{:<{}}{}", "latency samples", PrintWidth, formatted_latency_numbers.sample_size);
+        std::println("{:<{}}{}", "latency dropped", PrintWidth, formatted_latency_numbers.dropped_count);
     }
 
 }

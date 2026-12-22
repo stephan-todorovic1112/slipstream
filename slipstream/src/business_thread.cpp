@@ -67,7 +67,7 @@ namespace Slipstream::Server {
             }
         }
 
-        [[nodiscard]] Messages::NewOrderBody CreateNewOrder(
+        [[nodiscard]] OrderEvent CreateOrderEvent(
             const Strategy& strategy,
             const Messages::TradeBody& trade,
             const Messages::Side side,
@@ -76,7 +76,9 @@ namespace Slipstream::Server {
         {
             using namespace Slipstream::Messages;
 
-            NewOrderBody new_order_body{};
+            OrderEvent order_event{};
+            order_event.arrived_at_ns = arrived_at_ns;
+            auto& new_order_body = order_event.order;
 
             new_order_body.client_order_id = ++engine_state.client_order_id_counter;
             std::memcpy(&new_order_body.symbol, &trade.symbol, strnlen(trade.symbol, sizeof(trade.symbol)));
@@ -87,7 +89,7 @@ namespace Slipstream::Server {
             new_order_body.qty = trade.qty;
             new_order_body.limit_px = trade.px;
 
-            return new_order_body;
+            return order_event;
         }
 
         [[nodiscard]] bool HandleMarketEvent(
@@ -171,17 +173,17 @@ namespace Slipstream::Server {
                         return true;
                     }
 
-                    const auto order = CreateNewOrder(strategy, alt, mapped_side.value(), arrived_at_ns, engine_state);
+                    const auto order_event = CreateOrderEvent(strategy, alt, mapped_side.value(), arrived_at_ns, engine_state);
 
-                    if (const bool update_succeeded = UpdateTradeStats(session_stats, order); !update_succeeded) {
+                    if (const bool update_succeeded = UpdateTradeStats(session_stats, order_event.order); !update_succeeded) {
                         return false;
                     }
 
                     // Loop while the consumer is still alive and the push failed (full queue)
-                    bool push_succeeded = thread_channels.order_queue.push(order);
+                    bool push_succeeded = thread_channels.order_queue.push(order_event);
 
                     while (thread_channels.network_alive.load(std::memory_order_acquire) && !push_succeeded) {
-                        push_succeeded = thread_channels.order_queue.push(order);
+                        push_succeeded = thread_channels.order_queue.push(order_event);
                     }
 
                     return push_succeeded;

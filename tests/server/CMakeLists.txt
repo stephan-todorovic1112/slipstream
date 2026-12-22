@@ -6,6 +6,7 @@ add_executable(
         execution_report_test.cpp
         line_buffer_test.cpp
         session_state_test.cpp
+        latency_recorder_test.cpp
 )
 
 target_link_libraries(

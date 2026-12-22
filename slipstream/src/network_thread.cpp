@@ -37,6 +37,9 @@
 #include "slipstream/server/scope_exit.hpp"
 #include "slipstream/server/session_state.hpp"
 #include "slipstream/server/thread_channels.hpp"
+#include "slipstream/server/order_event.hpp"
+#include "slipstream/server/latency_recorder.hpp"
+
 
 namespace Slipstream::Server {
 
@@ -259,28 +262,36 @@ namespace Slipstream::Server {
 
         [[nodiscard]] Outcome ProcessOrders(
             Net::TcpConnection& oe_client,
-            Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue)
+            Concurrency::SPSCQueue<OrderEvent>& order_queue,
+            LatencyRecorder& latency_recorder)
         {
             using namespace Slipstream::Messages;
 
-            NewOrderBody order{};
+            OrderEvent order_event{};
+
             while (true)
             {
                 // If the order_queue is empty we can return
-                if (const bool pop_result = order_queue.pop(order); !pop_result) {
+                if (const bool pop_result = order_queue.pop(order_event); !pop_result) {
                     break;
                 }
 
                 // Create a buffer of exact wire-size and encode
                 std::array<std::byte, NewOrderBufferSize> buffer{};
                 const std::span buffer_view{buffer};
-                const std::size_t bytes_written = Codec::Encode(order, buffer_view);
+                const std::size_t bytes_written = Codec::Encode(order_event.order, buffer_view);
 
                 // Send the first bytes_written bytes
                 if (auto send_error = oe_client.Send(buffer_view.first(bytes_written)); send_error.has_value()) {
                     Net::print_error(send_error.value());
                     return Outcome::Failed; // Failed or Peer Closed???
                 }
+
+                const std::int64_t sent_at_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()
+                ).count();
+
+                latency_recorder.Insert(sent_at_ns - order_event.arrived_at_ns);
 
             }
 
@@ -290,7 +301,8 @@ namespace Slipstream::Server {
         [[nodiscard]] bool FlushOrdersAndCloseOe(
             std::atomic<bool>& business_alive,
             ClientConnection<>& oe_client,
-            Concurrency::SPSCQueue<Messages::NewOrderBody>& order_queue
+            Concurrency::SPSCQueue<OrderEvent>& order_queue,
+            LatencyRecorder& latency_recorder
             )
         {
 
@@ -299,7 +311,7 @@ namespace Slipstream::Server {
             {
                 const bool should_stop = !business_alive.load(std::memory_order_acquire);
 
-                switch (ProcessOrders(oe_client.connection, order_queue)) {
+                switch (ProcessOrders(oe_client.connection, order_queue, latency_recorder)) {
                     case Outcome::Open:
                         break;
                     case Outcome::Failed:
@@ -331,7 +343,7 @@ namespace Slipstream::Server {
         [[nodiscard]] Outcome HandleUserInput(
             const std::stop_token& stoken,
             Concurrency::SPSCQueue<MarketEvent>& market_event_queue,
-            std::int64_t arrived_at_ns,
+            const std::int64_t arrived_at_ns,
             const Net::TcpConnection& oe_client,
             Messages::SessionState& current_session_state,
             LineBuffer& line_buffer,
@@ -417,7 +429,8 @@ namespace Slipstream::Server {
     int RunNetworkHandler(
         const Net::Listener& md_listener,
         const Net::Listener& oe_listener,
-        ThreadChannels& thread_channels
+        ThreadChannels& thread_channels,
+        LatencyRecorder& latency_recorder
         )
     {
         using namespace Slipstream::Net;
@@ -560,13 +573,13 @@ namespace Slipstream::Server {
                 // Request Business thread to stop
                 stop_source.request_stop();
 
-                const bool close_succeeded = FlushOrdersAndCloseOe(business_alive, oe_client,order_queue);
+                const bool close_succeeded = FlushOrdersAndCloseOe(business_alive, oe_client,order_queue,latency_recorder);
                 return close_succeeded ? EXIT_SUCCESS : EXIT_FAILURE;
 
             }
 
             // Send NewOrders -> OE_Client (after socket checks to avoid sending on dead socket)
-            switch (ProcessOrders(oe_client.connection, order_queue)) {
+            switch (ProcessOrders(oe_client.connection, order_queue, latency_recorder)) {
                 case Outcome::Open:
                     break;
                 case Outcome::Failed:

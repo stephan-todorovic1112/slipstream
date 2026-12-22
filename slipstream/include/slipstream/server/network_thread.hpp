@@ -5,6 +5,7 @@
 
 #include "slipstream/net/listener.hpp"
 #include "slipstream/server/thread_channels.hpp"
+#include "slipstream/server/latency_recorder.hpp"
 
 
 namespace Slipstream::Server {
@@ -14,7 +15,8 @@ namespace Slipstream::Server {
     int RunNetworkHandler(
         const Net::Listener& md_listener,
         const Net::Listener& oe_listener,
-        ThreadChannels& thread_channels
+        ThreadChannels& thread_channels,
+        LatencyRecorder& latency_recorder
         );
 
 }

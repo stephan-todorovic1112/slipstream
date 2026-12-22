@@ -12,6 +12,7 @@
 #include "slipstream/server/session_stats.hpp"
 #include "slipstream/server/thread_channels.hpp"
 #include "slipstream/server/execution_report.hpp"
+#include "slipstream/server/latency_recorder.hpp"
 
 int main(int argc, char* argv[]) {
     auto parse_cfg_result = Slipstream::Server::ParseCLI(argc, argv);
@@ -39,14 +40,20 @@ int main(int argc, char* argv[]) {
 
     // Initialize shared data
     Slipstream::Server::ThreadChannels thread_channels{};
+    Slipstream::Server::LatencyRecorder latency_recorder{};
 
     // Network Thread
 
     std::packaged_task network_handler(Slipstream::Server::RunNetworkHandler);
     std::future<int> network_handler_future = network_handler.get_future();
 
-    std::jthread network_thread{std::move(network_handler), std::cref(md_client_listener),
-                                std::cref(oe_client_listener), std::ref(thread_channels)};
+    std::jthread network_thread{
+        std::move(network_handler),
+        std::cref(md_client_listener),
+        std::cref(oe_client_listener),
+        std::ref(thread_channels),
+        std::ref(latency_recorder)
+    };
 
     // Business Thread
     Slipstream::Server::SessionStats session_stats{};
@@ -63,6 +70,8 @@ int main(int argc, char* argv[]) {
 
     const int NETWORK_HANDLER_RESULT = network_handler_future.get();
     const int BUSINESS_HANDLER_RESULT = business_handler_future.get();
-    Slipstream::Server::PrintExecutionReport(cfg.strategy, session_stats);
+
+    auto percentile_data = latency_recorder.Percentiles();
+    Slipstream::Server::PrintExecutionReport(cfg.strategy, session_stats, percentile_data);
     return NETWORK_HANDLER_RESULT | BUSINESS_HANDLER_RESULT;
 }

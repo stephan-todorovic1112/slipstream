@@ -9,6 +9,8 @@
 
 #include "slipstream/server/session_stats.hpp"
 #include "slipstream/server/strategy.hpp"
+#include "slipstream/server/latency_recorder.hpp"
+
 
 
 namespace Slipstream::Server {
@@ -32,6 +34,9 @@ namespace Slipstream::Server {
 
     std::string FormatFixedPoint(std::int64_t fixed_point, std::size_t decimal_places);
 
-    void PrintExecutionReport(const Strategy& strategy, const SessionStats& session_stats);
+    void PrintExecutionReport(
+        const Strategy& strategy,
+        const SessionStats& session_stats,
+        const std::optional<LatencyRecorder::PercentileData>& percentile_data);
 
 }

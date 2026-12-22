@@ -178,10 +178,11 @@ namespace Slipstream::Codec {
 
         assert(buffer.size() == Codec::Constants::FrameHeaderBytes + header.body_len);
 
-        Messages::Body body;
+        Messages::Body body{};
         switch (header.msg_type) {
             case MsgType::Quote:
-                Messages::QuoteBody quote_body;
+            {
+                Messages::QuoteBody quote_body{};
                 detail::ReadField(quote_body.symbol, offset);
                 detail::ReadField(quote_body.ts_ns, offset);
                 detail::ReadField(quote_body.bid_qty, offset);
@@ -190,8 +191,10 @@ namespace Slipstream::Codec {
                 detail::ReadField(quote_body.ask_px, offset);
                 body.emplace<Messages::QuoteBody>(quote_body);
                 break;
+            }
             case MsgType::Trade:
-                Messages::TradeBody trade_body;
+            {
+                Messages::TradeBody trade_body{};
                 detail::ReadField(trade_body.symbol, offset);
                 detail::ReadField(trade_body.ts_ns, offset);
                 detail::ReadField(trade_body.qty, offset);
@@ -203,13 +206,17 @@ namespace Slipstream::Codec {
                 detail::ReadField(trade_body.trade_id, offset);
                 body.emplace<Messages::TradeBody>(trade_body);
                 break;
+            }
             case MsgType::Heartbeat:
-                Messages::HeartbeatBody heartbeat_body;
+            {
+                Messages::HeartbeatBody heartbeat_body{};
                 detail::ReadField(heartbeat_body.ts_ns, offset);
                 body.emplace<Messages::HeartbeatBody>(heartbeat_body);
                 break;
+            }
             case MsgType::SessionControl:
-                Messages::SessionControlBody session_control_body;
+            {
+                Messages::SessionControlBody session_control_body{};
                 detail::ReadField(session_control_body.ts_ns, offset);
                 detail::ReadField(session_control_body.state, offset);
                 if (bool valid = detail::IsValidSessionState(session_control_body.state); !valid) {
@@ -217,8 +224,10 @@ namespace Slipstream::Codec {
                 }
                 body.emplace<Messages::SessionControlBody>(session_control_body);
                 break;
+            }
             case MsgType::NewOrder:
-                Messages::NewOrderBody new_order_body;
+            {
+                Messages::NewOrderBody new_order_body{};
                 detail::ReadField(new_order_body.client_order_id, offset);
                 detail::ReadField(new_order_body.symbol, offset);
                 detail::ReadField(new_order_body.status, offset);
@@ -235,8 +244,10 @@ namespace Slipstream::Codec {
                 detail::ReadField(new_order_body.limit_px, offset);
                 body.emplace<Messages::NewOrderBody>(new_order_body);
                 break;
+            }
             case MsgType::ExecReport:
-                Messages::ExecReportBody exec_report_body;
+            {
+                Messages::ExecReportBody exec_report_body{};
                 detail::ReadField(exec_report_body.client_order_id, offset);
                 detail::ReadField(exec_report_body.ts_ns, offset);
                 detail::ReadField(exec_report_body.status, offset);
@@ -251,6 +262,7 @@ namespace Slipstream::Codec {
                 }
                 body.emplace<Messages::ExecReportBody>(exec_report_body);
                 break;
+            }
         }
 
         return body;
