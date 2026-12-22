@@ -72,7 +72,8 @@ namespace Slipstream::Replay {
             const TSender& sender,
             const std::chrono::time_point<std::chrono::steady_clock> start_time,
             const std::uint64_t ts_ns_0,
-            const std::stop_token& stoken = std::stop_token{}
+            const std::stop_token& stoken = std::stop_token{},
+            const std::uint64_t speed = 1
             )
         {
 
@@ -83,13 +84,16 @@ namespace Slipstream::Replay {
             const std::size_t bytes_written = Codec::Encode(msg_body, encode_buffer_view);
 
             // Step 2: Schedule
-            const auto schedule_result = ScheduleMessage(msg_body.ts_ns, ts_ns_0);
+            const auto schedule_result = ScheduleMessage(msg_body.ts_ns, ts_ns_0, speed);
             if (!schedule_result.has_value()) {
                 return std::unexpected{schedule_result.error()};
             }
 
+
+            const auto offset = schedule_result.value();
+
             // Step 3: Wait
-            Wait(start_time, schedule_result.value(),stoken);
+            Wait(start_time, offset, stoken);
 
             // Check stop_requested() before sending to avoid sending on closed socket
             if (stoken.stop_requested()) {
@@ -115,7 +119,8 @@ namespace Slipstream::Replay {
         CSVParser& parser,
         const TSender& sender,
         const std::chrono::time_point<std::chrono::steady_clock> start_time,
-        const std::stop_token& stoken = std::stop_token{}
+        const std::stop_token& stoken = std::stop_token{},
+        const std::uint64_t speed = 1
         )
     {
         std::optional<std::uint64_t> timestamp_ns_0;
@@ -155,7 +160,14 @@ namespace Slipstream::Replay {
             }
 
             // Return Error if any
-            if (auto result = detail::TryEncodeWaitAndSend(*msg_body, sender, start_time, timestamp_ns_0.value(),stoken);
+            if (auto result =
+                detail::TryEncodeWaitAndSend(
+                    *msg_body,
+                    sender,
+                    start_time,
+                    timestamp_ns_0.value(),
+                    stoken,
+                    speed);
                 !result.has_value())
             {
                 return std::unexpected{result.error()};

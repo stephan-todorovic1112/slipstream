@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cassert>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -32,12 +33,17 @@ namespace Slipstream::Replay {
 
     using SchedulerResult = std::expected<std::chrono::nanoseconds, SchedulerError>;
 
-    [[nodiscard]] inline SchedulerResult ScheduleMessage(const std::uint64_t ts_ns, const std::uint64_t t0) {
+    [[nodiscard]] inline SchedulerResult ScheduleMessage(
+        const std::uint64_t ts_ns,
+        const std::uint64_t t0,
+        const std::uint64_t speed) {
         if (ts_ns < t0) {
             return std::unexpected{SchedulerError::TimestampOutOfOrder};
         }
+        assert(speed > 0);
 
-        return std::chrono::nanoseconds{ts_ns - t0};
+        // CLI Arg Speed to decrease end-to-end simulation time
+        return std::chrono::nanoseconds{(ts_ns - t0) / speed};
     }
 
     inline void Wait(

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <print>
 #include <string>
+#include <stop_token>
 
 #include "slipstream/messages/gcmd.hpp"
 #include "slipstream/net/tcp_connection.hpp"
@@ -15,7 +16,12 @@
 
 namespace MdClient {
 
-    inline int Run(const std::string& host, const std::uint16_t port, const std::filesystem::path& csv_path) {
+    inline int Run(
+        const std::string& host,
+        const std::uint16_t port,
+        const std::filesystem::path& csv_path,
+        const std::uint64_t speed = 1)
+    {
         using namespace Slipstream::Replay;
         using namespace Slipstream::Net;
         using namespace Slipstream::Messages;
@@ -37,7 +43,12 @@ namespace MdClient {
         const auto& tcp_connection = tcp_connect_result.value();
         const auto start = std::chrono::steady_clock::now();
 
-        if (const auto replay_result = Replay<QuoteBody>(csv_parser, tcp_connection,start);
+        if (const auto replay_result =
+            Replay<QuoteBody>(
+                csv_parser,
+                tcp_connection,start,
+                std::stop_token{},
+                speed);
             !replay_result.has_value())
         {
             const auto& replay_error = replay_result.error();

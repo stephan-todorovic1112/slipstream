@@ -66,7 +66,8 @@ namespace OEClient {
     inline int RunSender(
         const Slipstream::Net::TcpConnection& tcp_connection,
         Slipstream::Replay::CSVParser& csv_parser,
-        const std::stop_token& stoken)
+        const std::stop_token& stoken,
+        const std::uint64_t speed)
     {
         using namespace Slipstream::Replay;
         using namespace Slipstream::Net;
@@ -74,7 +75,7 @@ namespace OEClient {
 
         const auto start = std::chrono::steady_clock::now();
 
-        if (const auto replay_result = Replay<TradeBody>(csv_parser, tcp_connection, start, stoken);
+        if (const auto replay_result = Replay<TradeBody>(csv_parser, tcp_connection, start, stoken,speed);
             !replay_result.has_value())
         {
             const auto& replay_error = replay_result.error();

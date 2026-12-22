@@ -16,10 +16,13 @@ int main(int argc, char* argv[]) {
     std::string host;
     std::uint16_t port{};
     std::filesystem::path csv_path;
+    std::uint64_t speed{};
 
     app.add_option("--host", host, "Host IP address")->required();
     app.add_option("--port", port, "Port number")->required()->check(CLI::Range(1, 65535));
     app.add_option("--csv_path", csv_path, "Path to CSV data file")->required()->check(CLI::ExistingFile);
+    app.add_option("--speed", speed, "Speed at which to run application")->default_val(1)->check(CLI::PositiveNumber);
+
 
     CLI11_PARSE(app, argc, argv);
 
@@ -42,7 +45,7 @@ int main(int argc, char* argv[]) {
     std::packaged_task sender_task(OEClient::RunSender);
     std::future<int> sender_result = sender_task.get_future();
 
-    std::jthread sender{std::move(sender_task), std::cref(tcp_connection), std::ref(csv_parser), stop_src.get_token() };
+    std::jthread sender{std::move(sender_task), std::cref(tcp_connection), std::ref(csv_parser), stop_src.get_token(),speed };
 
     // Receiver Thread
     std::packaged_task receiver_task(OEClient::RunReceiver);
