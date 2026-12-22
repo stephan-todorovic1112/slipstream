@@ -1,4 +1,10 @@
 
+#include "slipstream/server/network_thread.hpp"
+
+#include <poll.h>
+#include <stdio.h>
+#include <sys/socket.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -6,14 +12,11 @@
 #include <chrono>
 #include <concepts>
 #include <cstddef>
-#include <cstdlib>
 #include <cstdint>
+#include <cstdlib>
 #include <expected>
 #include <optional>
-#include <poll.h>
-#include <sys/socket.h>
 #include <span>
-#include <stdio.h>
 #include <stop_token>
 #include <utility>
 #include <variant>
@@ -29,12 +32,11 @@
 #include "slipstream/net/listener.hpp"
 #include "slipstream/net/tcp_connection.hpp"
 #include "slipstream/net/tcp_error_result.hpp"
-#include "slipstream/server/network_thread.hpp"
+#include "slipstream/server/line_buffer.hpp"
 #include "slipstream/server/market_event.hpp"
 #include "slipstream/server/scope_exit.hpp"
-#include "slipstream/server/thread_channels.hpp"
-#include "slipstream/server/line_buffer.hpp"
 #include "slipstream/server/session_state.hpp"
+#include "slipstream/server/thread_channels.hpp"
 
 namespace Slipstream::Server {
 
@@ -553,7 +555,7 @@ namespace Slipstream::Server {
             }
 
             // When MD Client closes -> send all remaining NewOrders to OE before shutdown
-            if (md_client_outcome == Outcome::PeerClosed) {
+            if (md_client_outcome == Outcome::PeerClosed || session_state == Messages::SessionState::Close) {
 
                 // Request Business thread to stop
                 stop_source.request_stop();
