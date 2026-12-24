@@ -46,7 +46,8 @@ namespace MdClient {
         if (const auto replay_result =
             Replay<QuoteBody>(
                 csv_parser,
-                tcp_connection,start,
+                tcp_connection,
+                start,
                 std::stop_token{},
                 speed);
             !replay_result.has_value())
