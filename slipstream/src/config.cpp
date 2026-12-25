@@ -14,6 +14,7 @@ namespace Slipstream::Server {
 
     namespace {
         constexpr std::int64_t MaxFixedPointParticipationCap{1'000'000};
+        constexpr std::int64_t MaxFixedPointBandBps{1'000'000};
 
         template <std::size_t DecimalPlaces>
         CLI::Validator FixedPoint() {
@@ -55,7 +56,10 @@ namespace Slipstream::Server {
         app.add_option("--band-bps", cfg.strategy.band_bps, "Required edge in basis points before crossing (1 bp = 0.01%)")
             ->required()
             ->transform(FixedPoint<Strategy::BandDecimalPlaces>())
-            ->check(CLI::NonNegativeNumber);
+            ->check([](const std::string& scaled) -> std::string {
+                const auto value = std::stoll(scaled);
+                return (value >= 0 && value <= MaxFixedPointBandBps) ? "" : "must be in [0, 10,000]";
+                });
 
         // Market Data Endpoint
         app.add_option("--md-host", cfg.md_host, "Market data (quotes) host")->required()->check(CLI::ValidIPV4);

@@ -9,6 +9,8 @@ The Slipstream project is a volume-aware single-instrument execution engine that
 3. Warm-up Window - A full window-ms has passed and at least 10 quotes are used for VWAP calculation at any given point.
 4. Band Basis Points - Tolerance for determining if a trade beat VWAP by the band (trade prices must be at least band-bps above / below VWAP for Sell and Buy orders respectively).
 
+A median tick-to-order latency of 23 µs at p50 and 123 µs at p99 was measured across 5 runs on loopback under WSL2 at 60x replay. [Latency](#latency)
+
 ### Build and Run
 
 #### Requirements
@@ -35,7 +37,7 @@ ctest --test-dir build
 - `--max-quantity`: whole number above 0
 - `--participation-cap`: [0,1], up to 6 decimals
 - `--vwap-window-ms`: [1,466032]
-- `--band-bps`: 0 or more, up to 2 decimals
+- `--band-bps`: 0 to 10,000 up to 2 decimals
 
 2. Clients
 - `--speed`: a whole number, default 1 (use the same value for both)
@@ -198,30 +200,41 @@ Extensive unit tests using GoogleTest included, all passing under ASan / UBSan, 
 
 Not Covered: Automated end-to-end tests, full sessions were checked by hand.
 
-## Tick-To-Order Latency
+## Latency
 
-During each session, we collect metrics on tick-to-order latency. This is the time in microseconds from the moment `poll()` returns on the Order Entry Client Socket to right after a `NewOrder` message was sent back. 
+During each session, we collect metrics on tick-to-order and trade-to-order latency. 
+
+* **tick-to-order**  the time in microseconds from the moment `poll()` returns on the Order Entry Client Socket to right after a `NewOrder` message was sent back. 
+* **trade-to-order** the time in microseconds from the moment `send()` is called on the Order Entry Client for the Trade to right after a corresponding `NewOrder` with the same `trade_id` is received and decoded.
 
 ### Latency Numbers
 
 The following numbers were collected as a median of 5 runs on an Intel i7-12800H Processor run in WSL with loopback at 60x replay speed (no core pinning, Release Build, other apps closed).
 
-| Percentile | Median | Min–Max |
-| :--- | ---: | ---: |
-| **p50** | 22.1 us | 21.2–24.1 |
-| **p99** | 148.2 us | 58.9–156.2 |
-| **p99.9** | 170.5 us | 158.5–271.2 |
+| Metric         | Percentile | Median (µs) | Min–Max (µs) |
+|:---------------|:----------:|------------:|-------------:|
+| Tick-to-order  | p50        |        23.0 |    22.2–25.1 |
+|                | p99        |       123.4 |   81.1–135.8 |
+|                | p99.9      |       251.4 |  155.2–472.2 |
+| Trade-to-order | p50        |        51.2 |    48.7–53.4 |
+|                | p99        |       216.0 |  178.8–232.4 |
+|                | p99.9      |       332.9 |  260.6–971.4 |
 
 
 Note: Each run has 1,058 orders, so p99.9 is the second slowest order in each run and should be treated as a rough figure.
 
-Tail latency root cause has not been measured yet.
+I chose to include measurements for trade-to-order because tick-to-order measurements stop when `send()` returns. This means that it is unable to detect how long a message is held by the kernel.
+
+Measuring trade-to-order latency revealed a significant stall, with a p99 of 56.5 ms compared to ~100 µs for tick-to-order. I suspected the cause to be an interaction between Nagle's algorithm buffering small outgoing messages while waiting for prior ACKs and TCP delayed ACKs (which can introduce delays of ~40ms on Linux). Enabling `TCP_NODELAY` flag on the sockets resulted in a significant improvement in p99 trade-to-order latency, dropping from 56.5 ms to 0.22 ms (median over 5 runs, before and after). Running the benchmark at 60x replay speed makes this stall more likely, since trades will arrive ~20 ms apart instead of over a second.
+
+Tick-to-order showed no clear difference and the tail latency (p99 of 123 µs) has not been traced to a root cause. 
 
 ### How to Reproduce 
 
 1. Compile with Release build (requires bash 5.1+, `ss` from iproute2)
 2. Execute `scripts/benchmark.sh build data/quotes_and_trades.csv`
 3. Run takes 5 minutes (at 60x speed) and writes to `results/`
+4. tick-to-order is printed at the end and saved in `results/run_N.txt`; trade-to-order is only saved in `results/run_N_oe.txt`
 
 ## Assumptions and Decisions
 
@@ -234,6 +247,8 @@ Tail latency root cause has not been measured yet.
     - Breach of Participation Cap at any point can cause later rejections.
 7. Rejected Trades also contribute to Executed Quantity for the same reason.
 8. Exceptions to "Every Trade gets a corresponding 'Accepted' / 'Rejected' `NewOrder`":
+    - Trades for any symbol other than `--symbol` are ignored, no `NewOrder` is sent and they do not count toward participation cap.
+        - For example, sample data contains 3,095 Trades with 1,058 having symbol `SYNTH1` = 1,058 NewOrders 
     - Unknown Aggressor - When the side (Buyer / Seller) field of a Trade is unknown, we cannot determine whether or not this was taken correctly (a side would have to be invented), therefore no `NewOrder` is generated but it is still counted toward participation cap.
     - Trades during `HALT` - Mimics prevention of stopping order origination in a live system. (Still counted toward participation cap).
     - Invalid Price / Quantity - Trades with Price / Qty outside the valid range (at or below zero, or above the maximum) are dropped and not counted towards participation.
@@ -242,11 +257,11 @@ Tail latency root cause has not been measured yet.
 
 #### 1. 64-bit sums with a proven bound
 
-Instead of using a 128-bit integer, which would require compiler extensions or third party library, I chose to impose limits on price, quantity, and window size to guarantee that a 64-bit integer cannot overflow from the necessary calculations, like VWAP. This is checked with `static_assert` at compile time for the rolling window sums and session totals checked at runtime. The key tradeoff here is that quotes above a Max Price of $10,000 or Max Quantity of 10,000 are dropped (so something like Berkshire Hathaway Class A, trading far above $10,000, would not work). This also imposes limits on the maximum window size for VWAP which is around 7.8 minutes.
+Instead of using a 128-bit integer, which would require compiler extensions or third party library, I chose to impose limits on price, quantity, and window size such that window sums do not overflow a signed 64-bit integer. This is checked with `static_assert` at compile time for the rolling window sums and session totals checked at runtime. The key tradeoff here is that quotes above a Max Price of $10,000 or Max Quantity of 10,000 are dropped (so something like Berkshire Hathaway Class A, trading far above $10,000, would not work). This also imposes limits on the maximum window size for VWAP which is around 7.8 minutes.
 
 #### 2. `std::variant` over base class with virtual functions
 
-For the Market Data types stored in the Market Event SPSC Queue, I chose to use `std::variant` of the message bodies instead of creating an Event base class with virtual functions and subclasses. The benefit of this is that events are quickly copied by value into the Queue with no heap allocations or pointer chasing. With inheritance, the queue would have to store base class pointers and business logic would have to live in virtual functions inside the subclasses (or requiring downcasts), resulting in more cache misses, pointer chasing, and deallocating on an entirely different thread. The cost is that each slot must be large enough to accommodate the largest message body and space is wasted on messages with small bodies (for example Session State).
+For the Market Data types stored in the Market Event SPSC Queue, I chose to use `std::variant` of the message bodies instead of creating an Event base class with virtual functions and subclasses. The benefit of this is that events are quickly copied by value into the Queue with no heap allocations or pointer chasing. With inheritance, the queue would have to store base class pointers, typically resulting in more cache misses, pointer chasing, and deallocating on an entirely different thread. The cost is that each slot must be large enough to accommodate the largest message body and space is wasted on messages with small bodies (for example Session State).
 
 #### 3. Linear Buffer with compaction instead of a Ring Buffer
 
