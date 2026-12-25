@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -66,6 +67,14 @@ namespace Slipstream::Net {
             if (sockfd < 0) {
                 const int error_number = errno;
                 return std::unexpected{TcpErrorResult {.step = TcpConnectionStep::Socket, .error_number = error_number}};
+            }
+
+            int flag = 1;
+            if (const int rv = setsockopt(sockfd, IPPROTO_TCP, TCP_NODELAY, &flag, sizeof(flag)); rv < 0) {
+                const int error_number = errno;
+                close(sockfd);
+                return std::unexpected{
+                    TcpErrorResult{.step = TcpConnectionStep::SetSocketOptions, .error_number = error_number}};
             }
 
             sockaddr_in address{};

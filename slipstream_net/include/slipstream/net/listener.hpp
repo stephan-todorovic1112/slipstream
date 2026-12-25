@@ -42,6 +42,13 @@ namespace Slipstream::Net {
                     TcpErrorResult{.step = TcpConnectionStep::SetSocketOptions, .error_number = error_number}};
             }
 
+            int flag = 1;
+            if (const int rv = setsockopt(sockfd, IPPROTO_TCP, TCP_NODELAY, &flag, sizeof(flag)); rv < 0) {
+                const int error_number = errno;
+                return std::unexpected{
+                    TcpErrorResult{.step = TcpConnectionStep::SetSocketOptions, .error_number = error_number}};
+            }
+
             sockaddr_in address{};
             address.sin_family = AF_INET;
             address.sin_port = htons(port);
