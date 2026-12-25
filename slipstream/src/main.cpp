@@ -12,7 +12,7 @@
 #include "slipstream/server/session_stats.hpp"
 #include "slipstream/server/thread_channels.hpp"
 #include "slipstream/server/execution_report.hpp"
-#include "slipstream/server/latency_recorder.hpp"
+#include "slipstream/net/latency_recorder.hpp"
 
 int main(int argc, char* argv[]) {
     auto parse_cfg_result = Slipstream::Server::ParseCLI(argc, argv);
@@ -40,7 +40,7 @@ int main(int argc, char* argv[]) {
 
     // Initialize shared data
     Slipstream::Server::ThreadChannels thread_channels{};
-    Slipstream::Server::LatencyRecorder latency_recorder{};
+    Slipstream::Net::LatencyRecorder latency_recorder{};
 
     // Network Thread
 

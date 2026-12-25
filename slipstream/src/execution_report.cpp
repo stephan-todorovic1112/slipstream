@@ -12,10 +12,9 @@
 #include <string>
 
 #include "slipstream/codec/fixed_point.hpp"
-#include "slipstream/server/latency_recorder.hpp"
 #include "slipstream/server/session_stats.hpp"
 #include "slipstream/server/strategy.hpp"
-#include "slipstream/server/latency_recorder.hpp"
+#include "slipstream/net/latency_recorder.hpp"
 
 namespace Slipstream::Server {
 
@@ -117,7 +116,7 @@ namespace Slipstream::Server {
             std::string dropped_count;
         };
 
-        FormatedLatencyNumbers FormatLatencyNumbers(const std::optional<LatencyRecorder::PercentileData>& percentile_data) {
+        FormatedLatencyNumbers FormatLatencyNumbers(const std::optional<Net::LatencyRecorder::PercentileData>& percentile_data) {
             if (!percentile_data.has_value()) {
                 return {
                     .p50_us= "N/A",
@@ -128,7 +127,7 @@ namespace Slipstream::Server {
                 };
             }
 
-            const LatencyRecorder::PercentileData& data = percentile_data.value();
+            const Net::LatencyRecorder::PercentileData& data = percentile_data.value();
 
             auto to_us = [](std::int64_t percentile_ns) {
                 return DivideRoundHalfAway(percentile_ns, NsToUsConversionFactor);
@@ -170,7 +169,7 @@ namespace Slipstream::Server {
     void PrintExecutionReport(
         const Strategy& strategy,
         const SessionStats& session_stats,
-        const std::optional<LatencyRecorder::PercentileData>& percentile_data
+        const std::optional<Net::LatencyRecorder::PercentileData>& percentile_data
         )
     {
 

@@ -7,11 +7,9 @@
 #include <optional>
 #include <string>
 
+#include "slipstream/net/latency_recorder.hpp"
 #include "slipstream/server/session_stats.hpp"
 #include "slipstream/server/strategy.hpp"
-#include "slipstream/server/latency_recorder.hpp"
-
-
 
 namespace Slipstream::Server {
 
@@ -37,6 +35,6 @@ namespace Slipstream::Server {
     void PrintExecutionReport(
         const Strategy& strategy,
         const SessionStats& session_stats,
-        const std::optional<LatencyRecorder::PercentileData>& percentile_data);
+        const std::optional<Net::LatencyRecorder::PercentileData>& percentile_data);
 
 }

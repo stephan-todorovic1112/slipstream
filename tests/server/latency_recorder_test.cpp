@@ -3,12 +3,12 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "slipstream/server/latency_recorder.hpp"
+#include "slipstream/net/latency_recorder.hpp"
 
 
 // Percentile Tests
 TEST(LatencyRecorder, EmptyReturnsNull) {
-    using namespace Slipstream::Server;
+    using namespace Slipstream::Net;
 
     LatencyRecorder latency_recorder{1};
 
@@ -18,7 +18,7 @@ TEST(LatencyRecorder, EmptyReturnsNull) {
 }
 
 TEST(LatencyRecorder, OneSample) {
-    using namespace Slipstream::Server;
+    using namespace Slipstream::Net;
 
     LatencyRecorder latency_recorder{1};
     constexpr std::int64_t single_sample{30};
@@ -44,7 +44,7 @@ TEST(LatencyRecorder, OneSample) {
 }
 
 TEST(LatencyRecorder, OneThousandInsertedOutOfOrder) {
-    using namespace Slipstream::Server;
+    using namespace Slipstream::Net;
 
     LatencyRecorder latency_recorder{1000};
 
@@ -70,7 +70,7 @@ TEST(LatencyRecorder, OneThousandInsertedOutOfOrder) {
 }
 
 TEST(LatencyRecorder, OneTenInsertedOutOfOrder) {
-    using namespace Slipstream::Server;
+    using namespace Slipstream::Net;
 
     LatencyRecorder latency_recorder{10};
 
@@ -99,7 +99,7 @@ TEST(LatencyRecorder, OneTenInsertedOutOfOrder) {
 
 
 TEST(LatencyRecorder, InsertCapacityZeroDroppedCount) {
-    using namespace Slipstream::Server;
+    using namespace Slipstream::Net;
 
     LatencyRecorder latency_recorder{3};
 
@@ -121,7 +121,7 @@ TEST(LatencyRecorder, InsertCapacityZeroDroppedCount) {
 }
 
 TEST(LatencyRecorder, InsertOverCapacityDrops) {
-    using namespace Slipstream::Server;
+    using namespace Slipstream::Net;
 
     LatencyRecorder latency_recorder{3};
 

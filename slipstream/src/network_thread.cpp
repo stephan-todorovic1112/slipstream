@@ -38,7 +38,7 @@
 #include "slipstream/server/session_state.hpp"
 #include "slipstream/server/thread_channels.hpp"
 #include "slipstream/server/order_event.hpp"
-#include "slipstream/server/latency_recorder.hpp"
+#include "slipstream/net/latency_recorder.hpp"
 
 
 namespace Slipstream::Server {
@@ -263,7 +263,7 @@ namespace Slipstream::Server {
         [[nodiscard]] Outcome ProcessOrders(
             Net::TcpConnection& oe_client,
             Concurrency::SPSCQueue<OrderEvent>& order_queue,
-            LatencyRecorder& latency_recorder)
+            Net::LatencyRecorder& latency_recorder)
         {
             using namespace Slipstream::Messages;
 
@@ -302,7 +302,7 @@ namespace Slipstream::Server {
             std::atomic<bool>& business_alive,
             ClientConnection<>& oe_client,
             Concurrency::SPSCQueue<OrderEvent>& order_queue,
-            LatencyRecorder& latency_recorder
+            Net::LatencyRecorder& latency_recorder
             )
         {
 
@@ -430,7 +430,7 @@ namespace Slipstream::Server {
         const Net::Listener& md_listener,
         const Net::Listener& oe_listener,
         ThreadChannels& thread_channels,
-        LatencyRecorder& latency_recorder
+        Net::LatencyRecorder& latency_recorder
         )
     {
         using namespace Slipstream::Net;

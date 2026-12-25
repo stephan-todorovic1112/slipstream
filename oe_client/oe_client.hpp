@@ -17,10 +17,29 @@
 #include "slipstream/replay/csv_parser.hpp"
 #include "slipstream/replay/csv_parse_error.hpp"
 #include "slipstream/replay/replay.hpp"
+#include "slipstream/concurrency/spsc_queue.hpp"
+#include "slipstream/net/latency_recorder.hpp"
+#include "trade_metrics.hpp"
+#include "timing_sender.hpp"
 
 namespace OEClient {
 
-    inline void HandleNewOrder(const Slipstream::Messages::NewOrderBody& new_order) {
+    inline void HandleNewOrder(
+        const Slipstream::Messages::NewOrderBody& new_order,
+        Slipstream::Concurrency::SPSCQueue<TradeMetrics>& trade_metrics_queue,
+        Slipstream::Net::LatencyRecorder& latency_recorder)
+    {
+        TradeMetrics metric{};
+        while (trade_metrics_queue.pop(metric)) {
+            if (metric.trade_id == new_order.trade_id) {
+                const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count();
+
+                const auto elapsed_ns = now - metric.send_time;
+                latency_recorder.Insert(elapsed_ns);
+                break;
+            }
+        }
         std::println("New Order for trade: {} was {}",new_order.trade_id, std::to_underlying(new_order.status));
     }
 
@@ -63,7 +82,29 @@ namespace OEClient {
         return std::move(tcp_connect_result.value());
     }
 
+    inline void PrintLatencyMetrics(Slipstream::Net::LatencyRecorder& latency_recorder) {
+        constexpr std::size_t PrintWidth = 22;
+
+        const auto percentiles = latency_recorder.Percentiles();
+
+        if (!percentiles.has_value()) {
+            std::println("No latency samples");
+            return;
+        }
+        std::println("{:<{}}{:.2f} us", "trade-to-order p50", PrintWidth,
+                 static_cast<double>(percentiles->p50) / 1000.0);
+
+        std::println("{:<{}}{:.2f} us", "trade-to-order p99", PrintWidth,
+                     static_cast<double>(percentiles->p99) / 1000.0);
+
+        std::println("{:<{}}{:.2f} us", "trade-to-order p99.9", PrintWidth,
+                     static_cast<double>(percentiles->p999) / 1000.0);
+        std::println("{:<{}}{}", "latency samples", PrintWidth, percentiles->sample_size);
+        std::println("{:<{}}{}", "latency dropped", PrintWidth, percentiles->dropped_count);
+    }
+
     inline int RunSender(
+        Slipstream::Concurrency::SPSCQueue<TradeMetrics>& trade_metrics_queue,
         const Slipstream::Net::TcpConnection& tcp_connection,
         Slipstream::Replay::CSVParser& csv_parser,
         const std::stop_token& stoken,
@@ -73,9 +114,11 @@ namespace OEClient {
         using namespace Slipstream::Net;
         using namespace Slipstream::Messages;
 
+        TimingSender timed_sender{tcp_connection, trade_metrics_queue};
+
         const auto start = std::chrono::steady_clock::now();
 
-        if (const auto replay_result = Replay<TradeBody>(csv_parser, tcp_connection, start, stoken,speed);
+        if (const auto replay_result = Replay<TradeBody>(csv_parser, timed_sender, start, stoken,speed);
             !replay_result.has_value())
         {
             const auto& replay_error = replay_result.error();
@@ -83,17 +126,24 @@ namespace OEClient {
 
             // Shutdown the socket if error is encountered during replay
             TryShutdownConnection(tcp_connection);
+            std::println("Lost Sample Count : {}", timed_sender.GetLostSampleCount());
             return EXIT_FAILURE;
         }
+        std::println("Lost Sample Count : {}", timed_sender.GetLostSampleCount());
 
         return EXIT_SUCCESS;
     }
 
-    inline int RunReceiver(const Slipstream::Net::TcpConnection& tcp_connection, std::stop_source& stop_src)
+    inline int RunReceiver(
+        Slipstream::Concurrency::SPSCQueue<TradeMetrics>& trade_metrics_queue,
+        const Slipstream::Net::TcpConnection& tcp_connection,
+        std::stop_source& stop_src
+        )
     {
         using namespace Slipstream::Messages;
         using namespace Slipstream::Codec;
         FrameAccumulator accumulator{};
+        Slipstream::Net::LatencyRecorder latency_recorder{};
 
         while (true) {
             auto receive_result = tcp_connection.Receive(accumulator.GetFreeSpace());
@@ -106,6 +156,7 @@ namespace OEClient {
             const std::size_t bytes_written = receive_result.value();
             if (bytes_written == 0) {
                 stop_src.request_stop();
+                PrintLatencyMetrics(latency_recorder);
                 return EXIT_SUCCESS;
             }
 
@@ -129,10 +180,10 @@ namespace OEClient {
                     break;
                 }
 
-                std::visit([&stop_src](const auto& alt) {
+                std::visit([&stop_src, &trade_metrics_queue, &latency_recorder](const auto& alt) {
                     using TBody = std::remove_cvref_t<decltype(alt)>;
                     if constexpr (std::is_same_v<TBody, NewOrderBody>) {
-                        HandleNewOrder(alt);
+                        HandleNewOrder(alt,trade_metrics_queue,latency_recorder);
                     } else if constexpr (std::is_same_v<TBody, HeartbeatBody>) {
                         HandleHeartbeat(alt);
                     } else if constexpr (std::is_same_v<TBody, SessionControlBody>) {

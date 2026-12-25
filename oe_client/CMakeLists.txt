@@ -5,6 +5,7 @@ target_link_libraries(
         slipstream_net
         slipstream_replay
         slipstream_codec
+        slipstream_concurrency
         slipstream_options
         CLI11::CLI11
 )

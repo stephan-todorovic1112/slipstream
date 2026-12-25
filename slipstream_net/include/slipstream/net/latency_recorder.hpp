@@ -8,7 +8,7 @@
 #include <ranges>
 #include <vector>
 
-namespace Slipstream::Server {
+namespace Slipstream::Net {
 
     // 8 MB
     constexpr std::size_t DefaultLatencyRecorderBufferSize = 1'048'576;
